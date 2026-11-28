@@ -67,6 +67,11 @@ test('instellingen: disco mag, "Winnen met" begrensd, oude standaard blijft bing
   assert.equal(r.settings.autoReveal, false);
   r = setSettings(r, { autoReveal: 'ja' });
   assert.equal(r.settings.autoReveal, true, 'alleen false zet het uit');
+  assert.equal(r.settings.autoPlay, false, 'Automodus: standaard uit');
+  r = setSettings(r, { autoPlay: 'ja' });
+  assert.equal(r.settings.autoPlay, false, 'alleen true zet Automodus aan');
+  r = setSettings(r, { autoPlay: true });
+  assert.equal(r.settings.autoPlay, true);
 });
 
 test('start: 25 nummers nodig, ieder een andere geldige kaart met de ster, de categorie getrokken', () => {

@@ -13,7 +13,7 @@ import {
 } from './game.js';
 import { avatarOf } from './party.js';
 import { PROMPTS } from './quiz.js';
-import { goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS } from './disco.js';
+import { goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS, AUTO_NEXT_MS } from './disco.js';
 
 /** Bump when old and new apps can not understand each other any more. */
 export const PROTOCOL_VERSION = 1;
@@ -262,6 +262,9 @@ function discoView(room, pid, revealed, presence = {}) {
     autoAt: room.phase === 'answering' && Number.isFinite(D.autoAt) ? D.autoAt : null,
     autoMs: AUTO_REVEAL_MS,
     autoHeld: room.phase === 'answering' && !!D.hold,
+    // Automodus after the reveal: the server time the next song starts by itself (null = none now)
+    nextAt: room.phase === 'revealed' && Number.isFinite(D.nextAt) ? D.nextAt : null,
+    nextMs: AUTO_NEXT_MS,
     // after the reveal: my stamp choice and where I may put it
     choice: shown && Number.isInteger(own(D.choices, pid)) ? D.choices[pid] : null,
     choosable: shown ? choosableSquares(g, pid) : [],

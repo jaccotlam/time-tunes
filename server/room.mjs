@@ -296,15 +296,25 @@ export class RoomHub {
    * answered) and reveal when it has run out. The moment lives in the stored room
    * (game.disco.autoAt), so the Node timer (wake) and the Cloudflare alarm (nextTick) both find
    * it again after a restart or hibernation; reveal() only ever runs on a round still being
-   * answered, so it can not happen twice or for a round that has moved on. Returns: changed?
+   * answered, so it can not happen twice or for a round that has moved on. The same for
+   * Automodus' next song (game.disco.nextAt). Returns: changed?
    */
   discoCheck() {
     const s = this.state;
-    if (!s || s.room.game?.kind !== 'disco' || s.room.phase !== 'answering') return false;
+    if (!s || s.room.game?.kind !== 'disco') return false;
     const t = this.now();
-    const pres = this.presence();
-    let room = G.armAutoReveal(s.room, t, pres);
-    if (G.autoRevealNow(room, t, pres)) room = G.reveal(room, { now: t });
+    let room = s.room;
+    if (room.phase === 'answering') {
+      const pres = this.presence();
+      room = G.armAutoReveal(room, t, pres);
+      if (G.autoRevealNow(room, t, pres)) room = G.reveal(room, { now: t });
+    }
+    // Automodus: the result stays AUTO_NEXT_MS in view, then the next song (nextRound only ever
+    // runs on a revealed round without a bingo stop or an open doubt: autoNextDue)
+    if (room.phase === 'revealed') {
+      room = G.armAutoNext(room, t);
+      if (G.autoNextNow(room, t)) room = G.nextRound(room, { now: t });
+    }
     if (room === s.room) return false;
     s.room = room;
     return true;
@@ -1076,8 +1086,8 @@ export class RoomHub {
       if (this.quizCheck()) moved = true;
       if (moved) this.changed();
     }
-    // Discobingo: the automatic reveal when its countdown has run out
-    if (g?.kind === 'disco' && s.room.phase === 'answering' && this.discoCheck()) this.changed();
+    // Discobingo: the automatic reveal (and Automodus' next song) when its countdown has run out
+    if (g?.kind === 'disco' && (s.room.phase === 'answering' || s.room.phase === 'revealed') && this.discoCheck()) this.changed();
     const limit = idleLimit(s);
     if (t - s.lastActive > limit) {
       this.shutdown('expired', 'Deze kamer is verlopen omdat er lang niet gespeeld is. Maak een nieuwe kamer.');

@@ -16,7 +16,7 @@ import {
   quizQuestionHtml, quizRevealHtml, quizPodiumHtml, tickQuizClocks, quizSettingsText, standingsHtml, winnerHtml,
 } from './room-ui.js';
 import {
-  createDiscoStage, catChip, catIcon, resultWords, winText, chipSummary, chipSummaryHtml, autoTimerHtml, tickAutoTimers,
+  createDiscoStage, catChip, catIcon, resultWords, winText, chipSummary, chipSummaryHtml, autoTimerHtml, nextTimerHtml, tickAutoTimers,
   bingoWhoText, winnerCardHtml, stagesHtml,
 } from './room-disco.js';
 import { avatarOf } from '../multi/party.js';
@@ -609,7 +609,9 @@ export function render(root, { params, navigate }) {
       if (moment === 'bingo') return bingoTvHtml(v);
       const flash = !reason && flashFor !== fk;
       if (!reason) flashFor = fk;
-      return reason ? rankingHtml(v, { reason }) : discoAnswersHtml(v, { flash });
+      // Automodus: when the next song starts by itself
+      const next = nextTimerHtml(g.disco, session.serverNow(), { testid: 'screen-next-auto' });
+      return `${reason ? rankingHtml(v, { reason }) : discoAnswersHtml(v, { flash })}${next}`;
     });
   }
 
@@ -736,7 +738,7 @@ export function render(root, { params, navigate }) {
   }, 1000);
   const quizTicker = setInterval(() => {
     if (mode === 'quiz' && session.view?.phase === 'answering') tickQuizClocks(root, session.serverNow());
-    if (mode === 'disco' && session.view?.phase === 'answering') tickAutoTimers(root, session.serverNow());
+    if (mode === 'disco' && (session.view?.phase === 'answering' || session.view?.phase === 'revealed')) tickAutoTimers(root, session.serverNow());
   }, 250);
 
   window.__ttScreen = { get session() { return session; } };

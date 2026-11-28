@@ -14,7 +14,7 @@
 import { categoryOf, squaresToGo } from '../multi/disco.js';
 import {
   createDiscoStage, discoCardHtml, catIcon, catChip, answerWords, resultWords, discoResultsHtml,
-  proposedAnswer, sameAnswer, verdictOf, winText, QUESTION, HINT, isWinner, autoTimerHtml, tickAutoTimers,
+  proposedAnswer, sameAnswer, verdictOf, winText, QUESTION, HINT, isWinner, autoTimerHtml, nextTimerHtml, tickAutoTimers,
   bingoWhoText, winnerCardHtml, stagesHtml,
 } from './room-disco.js';
 import { patch, winnerHtml, confettiHtml, leaderAwayHtml, diagHtml } from './room-ui.js';
@@ -611,11 +611,16 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       ? ''
       : `<p class="ph-line ph-calm" data-testid="room-next-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>${d.bingo ? 'Het spel staat stil: de spelleider kiest of het doorgaat…' : 'Wachten op de volgende ronde…'}</p>`;
     const joker = canJoker ? jokerHtml(v, { on: jokerOn, onJoker }) : '';
+    // Automodus: the next song starts by itself (lay your chip before it does)
+    const next = revealed ? nextTimerHtml(d, serverNow(), { testid: 'disco-next-auto' }) : '';
+    const foot = joker ? `${togo}${joker}` : `${togo}${wait}`;
     return {
+      // the countdown is its own moment on the server clock: a redraw does not restart it
+      keys: { foot: JSON.stringify([foot, d.nextAt ?? null]) },
       head: `${stop}<div class="ph-cardhead${pill ? '' : ' no-pill'}">${pill}${line}</div>${explain}`,
       main: `<div class="ph-cardbox${joker ? ' has-joker' : ''}">${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable || [], joker: jokerOn ? d.jokerSquares : [], jokerChips: jokerChips(v), choice: d.choice, cat: choosing ? d.cat : null, name: v.you?.name })}</div>`,
       // the joker control takes the place of the waiting line (the round is not over while it is there)
-      foot: joker ? `${togo}${joker}` : `${togo}${wait}`,
+      foot: `${next}${foot}`,
     };
   }
 

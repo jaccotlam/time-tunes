@@ -88,7 +88,9 @@ export const SERVER_PROTOCOL_VERSION = 5;
 export const MIX_LISTS_FEATURE = 'mix-lists';
 /** Several Spotify links in a room (see above). */
 export const LINKS_FEATURE = 'links';
-export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE];
+/** Discobingo "Automodus" (settings.autoPlay, also during a game; view.game.disco.nextAt). */
+export const AUTOPLAY_FEATURE = 'autoplay';
+export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE, AUTOPLAY_FEATURE];
 /** How the leader's phone plays the music (meta.play): a guest's phone needs a fragment for every song only with 'preview'. */
 export const PLAY_SOURCES = ['spotify', 'preview'];
 /**

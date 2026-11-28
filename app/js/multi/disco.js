@@ -56,6 +56,8 @@ export const normalizeWin = (w) => (WINS.includes(w) ? w : DEFAULT_WIN);
 export const nextGoals = (win) => WINS.slice(WINS.indexOf(normalizeWin(win)) + 1);
 /** How long "everybody answered" waits before the reveal happens by itself (ms, server clock). */
 export const AUTO_REVEAL_MS = 4000;
+/** Automodus: how long the result (the score) stays in view before the next song starts by itself (ms). */
+export const AUTO_NEXT_MS = 6000;
 /** Keys of categories that no longer exist (a room stored before "Exact jaar" replaced "Decennium"). */
 export const OLD_CATEGORY_KEYS = ['decade'];
 

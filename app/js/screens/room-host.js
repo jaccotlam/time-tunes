@@ -27,7 +27,7 @@ import {
 import {
   createDiscoStage, discoLandedAt, discoController, discoAnswerHtml, discoCardHtml, cardStatsHtml, spinWaitHtml,
   discoMyResultHtml, regieHtml, discoProgressHtml, nextButtonHtml, discoLobbyHtml,
-  bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml,
+  bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml, autoPlayHtml,
 } from './room-disco.js';
 import { createRoundMusic, FADE_OUT_MS } from '../fade.js';
 import { createFloatLayer, awardsListHtml, avatarSheetHtml, avatarHtml } from './party-ui.js';
@@ -188,6 +188,9 @@ export function render(root, { deck: firstDeck, navigate }) {
   let quizSending = null; // round of an own quiz answer on its way
   /** Via the server: may this phone run the room (reveal, next ...)? */
   const leads = () => !viaServer || !!session.meta?.leader;
+  // Discobingo "Automodus": the server knows it (an older one would refuse the setting mid-game)
+  const canAutoPlay = () => viaServer && !!session?.supports?.('autoplay');
+  const autoPlaying = () => canAutoPlay() && session.room?.settings?.autoPlay === true && leads();
 
   function currentView() {
     const r = session.room;
@@ -318,7 +321,8 @@ export function render(root, { deck: firstDeck, navigate }) {
       // once, silent, and fades in to full volume by the time the ball lands. Revealed already
       // (an early Onthul while the last song was still fading out) or a bingo: it does not start.
       player.load(song, { autoplay: false });
-      const here = startedHere;
+      // Automodus: the server starts the rounds; the audio was unlocked by the taps before
+      const here = startedHere || autoPlaying();
       startedHere = false;
       discoPlayFor = null;
       if (here && !stopNow && r.phase === 'answering') {
@@ -382,7 +386,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
       const hv = session.hostView();
       region('own', `${dctl.key()}|${landed}`, () => (hv ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw antwoord, ${esc(hv.you.name)}</h2>${landed ? discoAnswerHtml(hv, dctl.local) : spinWaitHtml()}${hv.game?.mine ? discoCardHtml(hv.game.mine, { cat: landed ? hv.game.disco.cat : null, testid: 'host-disco-card', name: hv.you.name }) : ''}</section>` : ''));
-      region('cta', JSON.stringify([sv.players, leads(), sv.game.disco.autoAt, sv.game.disco.autoHeld]), () => (leads() ? revealCta(sv) : ''));
+      region('cta', JSON.stringify([sv.players, leads(), sv.game.disco.autoAt, sv.game.disco.autoHeld, r.settings.autoPlay, canAutoPlay()]), () => (leads() ? revealCta(sv) : ''));
     } else if (vn === 'answering' && kind === 'quiz') {
       const now = serverNow();
       const q = sv.game.quiz;
@@ -408,7 +412,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       region('main', JSON.stringify([sv.game.reveal, sv.game.disco]), () => `${sv.game.disco.bingo ? `${confettiHtml()}${bingoStopHtml(sv)}` : ''}${stagesHtml(sv.game.disco)}${regieHtml(sv)}`);
       const hv = session.hostView();
       region('own', JSON.stringify([hv?.game?.reveal?.mine, hv?.game?.disco, hv?.game?.mine]), () => (hv?.game?.mine ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw ronde, ${esc(hv.you.name)}</h2>${discoMyResultHtml(hv)}${ownCard(hv)}</section>` : ''));
-      region('cta', JSON.stringify([sv.game.disco, sv.game.reveal?.roundWinners, left(r.game), leads()]), () => (leads() ? nextButtonHtml(sv, { left: left(r.game) }) : ''));
+      region('cta', JSON.stringify([sv.game.disco, sv.game.reveal?.roundWinners, left(r.game), leads(), r.settings.autoPlay, canAutoPlay()]), () => (leads() ? nextButtonHtml({ ...sv, settings: r.settings }, { left: left(r.game), now: serverNow(), autoPlay: canAutoPlay() }) : ''));
     } else if (vn === 'revealed') {
       region('main', JSON.stringify([r.game.results, r.game.round, sv.players]), () => revealedHtml(sv));
       const hv = session.hostView();
@@ -578,7 +582,7 @@ export function render(root, { deck: firstDeck, navigate }) {
             <span class="size-box"><b>Quiz</b><small>vier antwoorden per nummer, snelheid telt</small></span></label>
         </div>
         ${!viaServer ? '<p class="muted small" data-testid="room-quiz-server-only"><span data-testid="room-disco-server-only">Discobingo</span> en de quiz werken alleen via de kamerserver (die beoordeelt de antwoorden en houdt de klok bij), niet bij rechtstreeks verbinden.</p>' : ''}
-        ${s.game === 'disco' ? discoLobbyHtml(s, { have: cards.length, mix: viaServer && s.music === 'mix' }) : s.game === 'quiz' ? quizSettingsHtml(s) : s.game === 'bingo' ? `<div class="size-pick room-sub">
+        ${s.game === 'disco' ? discoLobbyHtml(s, { have: cards.length, mix: viaServer && s.music === 'mix', autoPlay: canAutoPlay() }) : s.game === 'quiz' ? quizSettingsHtml(s) : s.game === 'bingo' ? `<div class="size-pick room-sub">
           ${[[3, '3×3', 'snel potje'], [4, '4×4', 'standaard']].map(([n, t, sub]) => `<label class="size-opt"><input type="radio" name="size" value="${n}" ${s.size === n ? 'checked' : ''} data-testid="room-size-${n}"><span class="size-box"><b>${t}</b><small>${sub}</small></span></label>`).join('')}
         </div>` : `<div class="stepper room-sub">
           <button class="icon-btn" type="button" data-action="goal-minus" aria-label="Minder kaarten" data-testid="room-goal-minus">${icons.minus}</button>
@@ -653,9 +657,12 @@ export function render(root, { deck: firstDeck, navigate }) {
     const d = sv.game.kind === 'disco' ? sv.game.disco : null;
     const auto = d && Number.isFinite(d.autoAt) ? `<div class="disco-auto-row" data-testid="disco-auto-row">${autoTimerHtml(d, serverNow())}<button class="btn btn-small btn-ghost" type="button" data-action="disco-hold" data-testid="disco-hold">Wacht nog</button></div>` : '';
     const held = d?.autoHeld ? '<p class="muted small disco-auto-held" data-testid="disco-auto-held">Deze ronde onthul je zelf.</p>' : '';
+    // Automodus can be switched on and off during the game too
+    const autoPlay = d && canAutoPlay() ? autoPlayHtml(session.room.settings, { compact: true }) : '';
     return `<div class="sticky-cta">
       ${auto}${held}
       <button class="btn btn-primary btn-xl room-reveal ${ready ? 'is-ready' : ''}" type="button" data-action="reveal" data-testid="room-reveal" data-ready="${ready}">${icons.eye}<span>${ready ? 'Iedereen is klaar: onthul!' : `Onthul (${done}/${online.length})`}</span></button>
+      ${autoPlay}
     </div>`;
   }
 
@@ -887,6 +894,11 @@ export function render(root, { deck: firstDeck, navigate }) {
     else if (t.name === 'qtime') guard(() => session.setSettings({ think: Number(t.value) }));
     else if (t.name === 'win') guard(() => session.setSettings({ win: t.value }));
     else if (t.name === 'autoReveal') guard(() => session.setSettings({ autoReveal: !!t.checked }));
+    else if (t.name === 'autoPlay') {
+      // the tap that switches it on also unlocks the audio for the rounds the server starts
+      if (t.checked) player.unlock();
+      guard(() => session.setSettings({ autoPlay: !!t.checked }));
+    }
   }
 
   function onSubmit(e) {
@@ -940,7 +952,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   // the quiz clock runs on screen between server messages; when it runs out the buttons close
   const quizTicker = viaServer ? setInterval(() => {
     // Discobingo's countdown to the automatic reveal moves on between server messages
-    if (session && inDisco() && session.room.phase === 'answering') tickAutoTimers(root, serverNow());
+    if (session && inDisco() && (session.room.phase === 'answering' || session.room.phase === 'revealed')) tickAutoTimers(root, serverNow());
     if (!session || !inQuiz() || session.room.phase !== 'answering') return;
     reportPlaying();
     if (tickQuizClocks(root, serverNow())) draw();

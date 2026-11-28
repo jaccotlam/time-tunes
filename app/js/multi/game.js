@@ -23,7 +23,7 @@ import {
   CATEGORY_KEYS, CENTER_KEY, CELLS, DISCO_MIN_SONGS, categoryOf, uniqueDiscoCard, discoSignature, freshMarks,
   stampedCount, reachedGoal, goalCells, openSquares, bestSquare, lateMarks,
   yearRight, exactRight, drawCategory, freshBag, normalizeWin, isValidCard, CENTER, WINS, squaresToGo,
-  nextGoals, AUTO_REVEAL_MS, SPIN_MS, OLD_CATEGORY_KEYS,
+  nextGoals, AUTO_REVEAL_MS, AUTO_NEXT_MS, SPIN_MS, OLD_CATEGORY_KEYS,
 } from './disco.js';
 import { orderSongs } from './order.js';
 import { isAvatar, avatarFor, avatarOf, JOKER_EVERY, JOKER_CAP, freshStats, cleanStats, discoAwards } from './party.js';
@@ -82,14 +82,22 @@ export function normalizeSettings(s = {}) {
     win: normalizeWin(s.win), // Discobingo: "Eerste bingo bij" 1 lijn / 2 lijnen / volle kaart (the first goal)
     // Discobingo: everybody answered -> the reveal by itself after AUTO_REVEAL_MS (default on)
     autoReveal: s.autoReveal !== false,
+    // Discobingo "Automodus": the game runs by itself (the reveal as above, also when autoReveal
+    // is off; then the result stays AUTO_NEXT_MS in view and the next song starts). Default off;
+    // it stops for a bingo and for open doubts (the leader decides those)
+    autoPlay: s.autoPlay === true,
     // where the songs come from: the leader's own deck, or the "Mix van de groep" (room server only)
     music: s.music === 'mix' ? 'mix' : 'deck',
   };
 }
 
-/** Change game settings (only between games). */
+/** Settings the leader may also change during a game (they change no rule, only who taps). */
+export const LIVE_SETTINGS = ['autoPlay', 'autoReveal'];
+
+/** Change game settings (only between games; LIVE_SETTINGS at any time). */
 export function setSettings(room, patch) {
-  if (room.phase !== 'lobby' && room.phase !== 'won') throw new GameError('busy', 'Het spel is al bezig.');
+  const live = patch && typeof patch === 'object' && Object.keys(patch).length > 0 && Object.keys(patch).every((k) => LIVE_SETTINGS.includes(k));
+  if (!live && room.phase !== 'lobby' && room.phase !== 'won') throw new GameError('busy', 'Het spel is al bezig.');
   return { ...room, settings: normalizeSettings({ ...room.settings, ...patch }) };
 }
 
@@ -223,6 +231,7 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
       times: {}, seq: 0, judged: 0, fastest: null,
       placed: {}, placeSeq: 0, // the order in which chips were laid this round (who called bingo first)
       autoAt: null, hold: false, // the automatic reveal (server time) and "Wacht nog" for this round
+      nextAt: null, // Automodus: the server time the next song starts by itself (after the reveal)
     };
   }
   return startRound({ ...room, game, phase: 'answering' }, { now });
@@ -251,7 +260,7 @@ function spinBall(g, now) {
   const { cat, state } = drawCategory(g.disco, g.seed, usable);
   return {
     ...g.disco, bag: state.bag, last: state.last, fills: state.fills, drawn: state.drawn, cat, spunAt: now, choices: {}, times: {}, fastest: null,
-    placed: {}, placeSeq: 0, autoAt: null, hold: false,
+    placed: {}, placeSeq: 0, autoAt: null, hold: false, nextAt: null,
   };
 }
 
@@ -783,7 +792,8 @@ export function finishGame(room) {
  */
 export function autoRevealDue(room, online = {}) {
   const g = room?.game;
-  if (g?.kind !== 'disco' || room.phase !== 'answering' || room.settings?.autoReveal === false || g.disco?.hold) return false;
+  if (g?.kind !== 'disco' || room.phase !== 'answering' || g.disco?.hold) return false;
+  if (room.settings?.autoReveal === false && room.settings?.autoPlay !== true) return false;
   const here = Object.keys(g.per).filter((id) => own(online, id));
   return here.length > 0 && here.every((id) => own(g.answers, id));
 }
@@ -817,10 +827,42 @@ export function holdAutoReveal(room) {
   return { ...room, game: { ...g, disco: { ...g.disco, hold: true, autoAt: null } } };
 }
 
-/** When the server must look at the room again for the automatic reveal, or null. */
+/* ---------- Discobingo: Automodus, the next song by itself ---------- */
+
+/**
+ * Automodus, after the reveal: may the next song start by itself? Not at a bingo stop (the
+ * leader chooses: go on or stop) and not while a doubt is open (the leader judges it).
+ */
+export function autoNextDue(room) {
+  const g = room?.game;
+  if (g?.kind !== 'disco' || room.phase !== 'revealed' || room.settings?.autoPlay !== true) return false;
+  return !inBingoStop(room) && undecided(g).length === 0;
+}
+
+/**
+ * Start or stop the countdown to the next song: `disco.nextAt` = AUTO_NEXT_MS after the moment
+ * it became due (the result and the score stay that long in view). Cleared when it is not.
+ */
+export function armAutoNext(room, now) {
+  const g = room?.game;
+  if (g?.kind !== 'disco' || !g.disco) return room;
+  const due = autoNextDue(room);
+  const cur = Number.isFinite(g.disco.nextAt) ? g.disco.nextAt : null;
+  if (due && cur == null) return { ...room, game: { ...g, disco: { ...g.disco, nextAt: now + AUTO_NEXT_MS } } };
+  if (!due && cur != null) return { ...room, game: { ...g, disco: { ...g.disco, nextAt: null } } };
+  return room;
+}
+
+/** Is the next song of Automodus due now? */
+export const autoNextNow = (room, now) => autoNextDue(room) && Number.isFinite(room.game.disco.nextAt) && now >= room.game.disco.nextAt;
+
+/** When the server must look at the room again for the automatic reveal or the next song, or null. */
 export function discoNextEvent(room) {
   const g = room?.game;
-  return g?.kind === 'disco' && room.phase === 'answering' && Number.isFinite(g.disco?.autoAt) ? g.disco.autoAt : null;
+  if (g?.kind !== 'disco') return null;
+  if (room.phase === 'answering' && Number.isFinite(g.disco?.autoAt)) return g.disco.autoAt;
+  if (room.phase === 'revealed' && Number.isFinite(g.disco?.nextAt)) return g.disco.nextAt;
+  return null;
 }
 
 /**
