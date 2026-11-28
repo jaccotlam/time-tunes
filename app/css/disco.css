@@ -325,6 +325,13 @@ button.dq:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .disco-auto-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .disco-auto-row .disco-auto { flex: 1; }
 .disco-auto-held { margin: 0 0 8px; text-align: center; }
+.sticky-cta > .disco-auto { margin-bottom: 8px; }
+/* Automodus: the switch (lobby, and small under the leader's button during a game) */
+.disco-autoplay small { display: block; font-weight: 400; }
+.disco-autoplay.is-compact { justify-content: center; min-height: 40px; margin-top: 6px; font-size: .95rem; }
+.disco-autoplay.is-compact small { display: inline; margin-left: 4px; }
+.disco-autoplay.is-compact input { width: 22px; height: 22px; }
+.disco-auto-paused { margin: 0 0 8px; text-align: center; }
 
 /* who has laid a chip */
 .disco-chips { margin: 10px 0 4px; display: flex; flex-direction: column; gap: 8px; }

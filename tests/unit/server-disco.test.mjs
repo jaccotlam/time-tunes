@@ -696,3 +696,97 @@ test('disco: een vervalste back-up met een kapotte kaart of keuze wordt niet ter
   const ok = core3.http({ method: 'POST', path: `/rooms/${code}/restore`, origin: ORIGIN, ip: '1', body: JSON.stringify({ v: V, id: 'owner01', token, snap }) });
   assert.equal(ok.status, 200, 'de echte back-up wel');
 });
+
+test('disco: Automodus: vanzelf onthullen, de stand 6 s laten zien, dan het volgende nummer; aan/uit tijdens het spel', async () => {
+  const { core, advance, now } = setup();
+  const { code, host, players } = await discoRoom(core, { settings: { autoReveal: false } });
+  const [a] = players;
+  const hub = core.rooms.get(code);
+  // the phones keep pinging (a long test on a fake clock: nobody may go stale)
+  const tick = () => { for (const p of [host, ...players]) p.conn.message('ping'); hub.tick(); };
+  assert.equal(a.view().settings.autoPlay, false, 'standaard uit');
+  // a player may not switch it; the leader may, also during the game
+  a.send({ t: 'settings', patch: { autoPlay: true } });
+  await flush();
+  assert.equal(a.last('error').code, 'notleader');
+  host.send({ t: 'settings', patch: { autoPlay: true, win: 'full' } });
+  await flush();
+  assert.equal(host.last('error').code, 'busy', 'andere instellingen blijven op slot tijdens het spel');
+  host.send({ t: 'settings', patch: { autoPlay: true } });
+  await flush();
+  assert.equal(a.view().settings.autoPlay, true);
+  assert.equal(a.view().settings.win, 'line1');
+  let autoRounds = 0;
+  for (let n = 0; n < 8 && a.view().phase !== 'won'; n++) {
+    if (a.view().phase === 'revealed') {
+      // the automatic chip at the next song made a bingo: Automodus stops there too
+      const b = host.last('state').lead.spectator.game.disco.bingo;
+      assert.ok(b, 'alleen een bingo houdt het volgende nummer tegen');
+      assert.equal(a.view().game.disco.nextAt, null);
+      if (!b.next.length) break;
+      host.send({ t: 'continue', win: b.next[0] });
+      await flush();
+      if (a.view().phase !== 'answering') continue;
+    }
+    const round = a.view().game.round;
+    advance(5000); // the ball has landed
+    await allAnswer(host, players);
+    const at = a.view().game.disco.autoAt;
+    assert.equal(at, now() + 4000, 'Automodus onthult vanzelf, ook met "automatisch resultaat" uit');
+    advance(4000);
+    tick();
+    await flush();
+    assert.equal(a.view().phase, 'revealed');
+    let d = host.last('state').lead.spectator.game.disco;
+    if (G.undecided(hub.state.room.game).length) {
+      assert.equal(a.view().game.disco.nextAt, null, 'bij twijfel wacht Automodus op de spelleider');
+      for (const pid of G.undecided(hub.state.room.game)) host.send({ t: 'judge', pid, ok: false });
+    }
+    await flush();
+    d = host.last('state').lead.spectator.game.disco;
+    if (d.bingo) {
+      assert.equal(d.nextAt, null, 'bij een bingo wacht Automodus op de spelleider');
+      advance(20000);
+      tick();
+      await flush();
+      assert.equal(a.view().phase, 'revealed', 'en gaat niet vanzelf verder');
+      if (!d.bingo.next.length) break;
+      host.send({ t: 'continue', win: d.bingo.next[0] });
+      await flush();
+      continue;
+    }
+    const next = a.view().game.disco.nextAt;
+    assert.equal(next, now() + 6000, 'de stand blijft 6 seconden staan');
+    assert.equal(a.view().game.disco.nextMs, 6000);
+    assert.equal(hub.nextTick(), next, 'het alarm (Cloudflare) staat op dat moment');
+    advance(5999);
+    tick();
+    await flush();
+    assert.equal(a.view().phase, 'revealed', 'nog niet');
+    advance(1);
+    tick();
+    await flush();
+    const v = a.view();
+    if (v.phase === 'answering') {
+      assert.equal(v.game.round, round + 1, 'vanzelf het volgende nummer');
+      assert.equal(v.game.disco.nextAt, null);
+      autoRounds++;
+    }
+  }
+  assert.ok(autoRounds >= 1, 'minstens één ronde ging vanzelf door');
+  // switched off during the game: the leader taps again
+  if (a.view().phase !== 'answering') return;
+  host.send({ t: 'settings', patch: { autoPlay: false } });
+  await flush();
+  advance(5000);
+  await allAnswer(host, players);
+  assert.equal(a.view().game.disco.autoAt, null, 'uit: geen automatisch resultaat (dat stond in de lobby uit)');
+  host.send({ t: 'reveal' });
+  await flush();
+  assert.equal(a.view().game.disco.nextAt, null, 'uit: geen volgend nummer vanzelf');
+  const round = a.view().game.round;
+  advance(20000);
+  tick();
+  await flush();
+  assert.equal(a.view().game.round, round);
+});

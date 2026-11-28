@@ -616,7 +616,8 @@ export function render(root, { params = [], navigate }) {
     const num = ['size', 'questions', 'think'];
     if (t.name === 'game' || t.name === 'win' || t.name === 'qtype' || num.includes(t.name)) {
       form.settings = normalizeSettings({ ...form.settings, [t.name]: num.includes(t.name) ? Number(t.value) : t.value });
-    } else if (t.name === 'music') form.music = t.value;
+    } else if (t.name === 'autoReveal' || t.name === 'autoPlay') form.settings = normalizeSettings({ ...form.settings, [t.name]: t.checked });
+    else if (t.name === 'music') form.music = t.value;
     else if (t.name === 'play') form.play = t.value === 'spotify' ? 'spotify' : 'preview';
     else if (t.name === 'plays') { form.hostPlays = t.checked; return; } else return;
     redrawForm(t.name, t.value);

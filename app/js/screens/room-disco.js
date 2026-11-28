@@ -2,7 +2,7 @@
 // Used by room-host.js (the spelleider's screen, also on a laptop / tv) and room-player.js
 // (the phones). Everything works on a view from multi/protocol.js (viewFor); the rules live
 // in multi/disco.js and game.js, the 3D ball in discoball.js.
-import { CATEGORIES, categoryOf, CENTER, WIN_LABELS, DISCO_MIN_SONGS } from '../multi/disco.js';
+import { CATEGORIES, categoryOf, CENTER, WIN_LABELS, DISCO_MIN_SONGS, AUTO_NEXT_MS } from '../multi/disco.js';
 import { parseYearGuess } from '../bingo.js';
 import { createDiscoBall } from '../discoball.js';
 import { icons, esc } from '../ui.js';
@@ -73,8 +73,11 @@ export const namesText = (names) => (names.length < 2 ? names.join('') : `${name
 
 /* ---------- lobby ---------- */
 
-/** "Eerste bingo bij", the automatic reveal, the explanation and the legend; `need` = songs still missing (own music). */
-export function discoLobbyHtml(settings, { have = 0, mix = false } = {}) {
+/**
+ * "Eerste bingo bij", the automatic reveal, Automodus (`autoPlay`: the server knows it), the
+ * explanation and the legend; `have` = songs in the own music.
+ */
+export function discoLobbyHtml(settings, { have = 0, mix = false, autoPlay = true } = {}) {
   const missing = Math.max(0, DISCO_MIN_SONGS - have);
   return `<div class="room-sub room-disco-settings" data-testid="room-disco-settings">
     <p class="disco-explain" data-testid="room-disco-explain">Een discobal kiest per nummer de vraag. Goed? Dan stempel je zelf een vakje van die kleur af op je 5×5-kaart.</p>
@@ -83,8 +86,21 @@ export function discoLobbyHtml(settings, { have = 0, mix = false } = {}) {
     <div class="seg room-seg" role="radiogroup" aria-label="Eerste bingo bij">${Object.keys(WIN_LABELS).map((w) => `<label class="seg-opt"><input type="radio" name="win" value="${w}" ${settings.win === w ? 'checked' : ''} data-testid="room-disco-win-${w}"><span>${esc(WIN_LABELS[w])}</span></label>`).join('')}</div>
     <p class="muted small">Een lijn is een rij, kolom of diagonaal; de ster in het midden telt mee. Bij een bingo stopt het spel; jij kiest dan: doorgaan voor 2 lijnen of een volle kaart, of stoppen.</p>
     <label class="check-row room-disco-auto"><input type="checkbox" name="autoReveal" ${settings.autoReveal !== false ? 'checked' : ''} data-testid="room-disco-auto"><span>Automatisch naar het resultaat als iedereen geantwoord heeft <small class="muted">(na 4 seconden)</small></span></label>
+    ${autoPlay ? autoPlayHtml(settings, { testid: 'room-disco-autoplay' }) : ''}
     ${!mix && missing ? `<p class="warn small" data-testid="room-disco-need" data-missing="${missing}">Voor Discobingo zijn minstens ${DISCO_MIN_SONGS} nummers nodig: nog ${missing} (${have} van ${DISCO_MIN_SONGS}). Kies een grotere playlist of de Mix van de groep.</p>` : ''}
   </div>`;
+}
+
+/**
+ * The Automodus switch (lobby, and during a game in the leader's bar): the game runs by itself,
+ * the result stays AUTO_NEXT_MS in view, then the next song.
+ */
+export function autoPlayHtml(settings, { testid = 'disco-autoplay', compact = false } = {}) {
+  const on = settings?.autoPlay === true;
+  const note = compact
+    ? (on ? 'Het spel loopt vanzelf door' : 'Je tikt zelf op volgende')
+    : `Onthult vanzelf, toont de stand ${AUTO_NEXT_MS / 1000} seconden en draait dan de discobal. Bij een bingo of twijfel wacht het op jou.`;
+  return `<label class="check-row disco-autoplay${compact ? ' is-compact' : ''}${on ? ' is-on' : ''}"><input type="checkbox" name="autoPlay" ${on ? 'checked' : ''} data-testid="${testid}"><span><b>Automodus</b> <small class="muted">${esc(note)}</small></span></label>`;
 }
 
 /* ---------- the disco ball with the category banner ---------- */
@@ -492,14 +508,23 @@ export function confirmGoOn(names, { host = document.body } = {}) {
 /** "Resultaat over 4…" with a thin bar, timed by the server's autoAt (tickAutoTimers keeps it running). */
 export function autoTimerHtml(d, now, { testid = 'disco-auto' } = {}) {
   if (!Number.isFinite(d?.autoAt)) return '';
-  const ms = d.autoMs || 4000;
-  const left = Math.max(0, d.autoAt - now);
-  return `<div class="disco-auto" data-testid="${testid}" data-auto-at="${d.autoAt}" data-auto-ms="${ms}" role="timer" aria-live="off">
-    <span class="disco-auto-bar" aria-hidden="true"><i style="transform:scaleX(${(left / ms).toFixed(3)})"></i></span>
-    <span class="disco-auto-text">${autoText(left)}</span>
+  return timerHtml(d.autoAt, d.autoMs || 4000, now, { testid, label: 'Resultaat' });
+}
+
+/** Automodus after the reveal: "Volgend nummer over 6…", timed by the server's nextAt. */
+export function nextTimerHtml(d, now, { testid = 'disco-next-auto' } = {}) {
+  if (!Number.isFinite(d?.nextAt)) return '';
+  return timerHtml(d.nextAt, d.nextMs || AUTO_NEXT_MS, now, { testid, label: 'Volgend nummer' });
+}
+
+function timerHtml(at, ms, now, { testid, label }) {
+  const left = Math.max(0, at - now);
+  return `<div class="disco-auto" data-testid="${testid}" data-auto-at="${at}" data-auto-ms="${ms}" data-auto-label="${esc(label)}" role="timer" aria-live="off">
+    <span class="disco-auto-bar" aria-hidden="true"><i style="transform:scaleX(${Math.min(1, left / ms).toFixed(3)})"></i></span>
+    <span class="disco-auto-text">${autoText(left, label)}</span>
   </div>`;
 }
-const autoText = (left) => (left > 0 ? `Resultaat over <b>${Math.min(9, Math.ceil(left / 1000))}</b>…` : 'Resultaat…');
+const autoText = (left, label = 'Resultaat') => (left > 0 ? `${esc(label)} over <b>${Math.min(9, Math.ceil(left / 1000))}</b>…` : `${esc(label)}…`);
 
 /** Move every countdown in `root` on to `now` (server time). */
 export function tickAutoTimers(root, now) {
@@ -508,9 +533,9 @@ export function tickAutoTimers(root, now) {
     const ms = Number(el.dataset.autoMs) || 4000;
     const left = Math.max(0, at - now);
     const bar = el.querySelector('.disco-auto-bar i');
-    if (bar) bar.style.transform = `scaleX(${(left / ms).toFixed(3)})`;
+    if (bar) bar.style.transform = `scaleX(${Math.min(1, left / ms).toFixed(3)})`;
     const t = el.querySelector('.disco-auto-text');
-    const html = autoText(left);
+    const html = autoText(left, el.dataset.autoLabel || 'Resultaat');
     if (t && t.innerHTML !== html) t.innerHTML = html;
   }
 }
@@ -543,15 +568,19 @@ export function bingoStopHtml(view) {
 }
 
 /** The leader's choices on a bingo stop (only those that make sense). */
-export function bingoChoicesHtml(view) {
+export function bingoChoicesHtml(view, { autoPlay = false } = {}) {
   const d = view.game.disco;
   const b = d.bingo;
   const doubts = (d.doubts || []).length;
+  // Automodus never decides a doubt or a bingo: it waits for the leader, and says so
+  const paused = autoPlay && view.settings?.autoPlay === true
+    ? `<p class="muted small disco-auto-paused" data-testid="disco-autoplay-paused">Automodus wacht op jou: ${doubts ? 'beslis over het twijfelgeval' : 'kies hoe het verder gaat'}.</p>` : '';
   if (doubts) {
-    return `<div class="sticky-cta"><button class="btn btn-primary btn-xl is-doubts" type="button" data-action="disco-doubts" data-testid="room-next" data-state="doubts" data-doubts="${doubts}">${icons.eye}<span>${esc(`Beslis eerst (${doubts})`)}</span></button></div>`;
+    return `<div class="sticky-cta">${paused}<button class="btn btn-primary btn-xl is-doubts" type="button" data-action="disco-doubts" data-testid="room-next" data-state="doubts" data-doubts="${doubts}">${icons.eye}<span>${esc(`Beslis eerst (${doubts})`)}</span></button></div>`;
   }
   const go = (win, label) => `<button class="btn btn-primary btn-xl" type="button" data-action="disco-continue" data-win="${win}" data-testid="disco-go-${win}">${icons.restart}<span>${esc(label)}</span></button>`;
   return `<div class="sticky-cta disco-choices" data-testid="disco-bingo-choices">
+    ${paused}
     ${b.next.includes('line2') ? go('line2', 'Ga door voor 2 lijnen') : ''}
     ${b.next.includes('full') ? go('full', 'Ga door voor een volle kaart') : ''}
     <button class="btn ${b.next.length ? 'btn-ghost' : 'btn-primary btn-xl'}" type="button" data-action="disco-finish" data-testid="disco-finish">${icons.trophy}<span>Stop: naar de prijsuitreiking</span></button>
@@ -647,15 +676,19 @@ export function discoRoundTitle(view) {
 }
 
 /** The main button after the reveal: draai / beslis eerst (n) / nummers op (a bingo stop has its own choices). */
-export function nextButtonHtml(view, { left = 1 } = {}) {
+export function nextButtonHtml(view, { left = 1, now = 0, autoPlay = false } = {}) {
   const d = view.game.disco;
-  if (d.bingo) return bingoChoicesHtml(view);
+  if (d.bingo) return bingoChoicesHtml(view, { autoPlay });
   const doubts = (d.doubts || []).length;
   const state = doubts ? 'doubts' : left ? 'spin' : 'pile';
   const label = { doubts: `Beslis eerst (${doubts})`, spin: 'Draai de discobal', pile: 'Nummers op: naar de uitslag' }[state];
   const icon = state === 'doubts' ? icons.eye : state === 'spin' ? icons.restart : icons.trophy;
+  const paused = autoPlay && view.settings?.autoPlay === true && doubts
+    ? '<p class="muted small disco-auto-paused" data-testid="disco-autoplay-paused">Automodus wacht op jou: beslis eerst over de twijfel.</p>' : '';
   return `<div class="sticky-cta">
+    ${nextTimerHtml(d, now)}${paused}
     <button class="btn btn-primary btn-xl${state === 'doubts' ? ' is-doubts' : ''}" type="button" data-action="${state === 'doubts' ? 'disco-doubts' : 'next'}" data-testid="room-next" data-state="${state}" data-doubts="${doubts}">${icon}<span>${esc(label)}</span></button>
+    ${autoPlay ? autoPlayHtml(view.settings, { compact: true }) : ''}
   </div>`;
 }
 

@@ -469,3 +469,4 @@ html.tt-screen #toast { font-size: 1rem; }
 .sd .disco-auto { max-width: 26rem; font-size: 1.05rem; }
 .sa-wait { margin: .4rem 0 0; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .sb-word, .sb-card { animation: none; } }
+.sd [data-testid="screen-next-auto"] { margin: 18px auto 0; }

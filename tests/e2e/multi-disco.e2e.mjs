@@ -19,7 +19,9 @@
 //     countdown on leader, tv and phone) and "Wacht nog", the chip states and the dialog, an away
 //     player who never causes it, the end-of-fragment fade, a bingo that stops the game at once
 //     on tv / phones / leader, going on for 2 lijnen, then a full card, then the prizes;
-//  6. PeerJS route: Discobingo can not be chosen, with the notice.
+//  6. Automodus: the game goes on by itself (the result 6 s in view, then the next song with
+//     the leader's music), and off again during the game;
+//  7. PeerJS route: Discobingo can not be chosen, with the notice.
 //
 // Everything is deterministic: seed 7 (timetunesr.multiSeed.v1), a fixed playlist.
 import { join } from 'node:path';
@@ -983,19 +985,99 @@ async function bingoStages(browser, rooms, server) {
   await Promise.all([host, tv, anouk, bram].map((p) => p.context.close()));
 }
 
+/**
+ * Automodus: switched on in the lobby; everybody answers, the reveal comes by itself, the
+ * result stays 6 seconds in view ("Volgend nummer over …" on leader, tv and phone), then the
+ * next song starts by itself, with the music on the leader's device. Switched off during the
+ * game (the small switch under the leader's button): the leader goes on by hand again.
+ */
+async function autoPlayGame(browser, rooms, server) {
+  const host = await discoPhone(browser, rooms, { seed: 7, ...HOST_TV, viewport: { width: 1280, height: 800 } }, { tracks: TRACKS60 });
+  const H = host.page;
+  await H.goto(`${server.url}#/spelleider`);
+  const code = await createRoom(H);
+  const tv = await discoPhone(browser, rooms, { ...HOST_TV });
+  const D = tv.page;
+  await D.goto(`${server.url}#/scherm/${code}`);
+  const anouk = await discoPhone(browser, rooms, { viewport: { width: 360, height: 740 } });
+  const A = anouk.page;
+  await joinRoom(A, server.url, code, 'Anouk', { via: 'link' });
+  await waitForPlayers(H, 1);
+  const box = H.getByTestId('room-disco-autoplay');
+  assert(!(await box.isChecked()) && (await hroom(H)).settings.autoPlay === false, 'Automodus is off by default');
+  assert(/Automodus/.test(await H.locator('.disco-autoplay').first().textContent()), 'the lobby names it: Automodus');
+  await box.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await box.check();
+  await H.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoPlay === true);
+  await shot(H, 'disco-60-host-lobby-autoplay');
+  await H.getByTestId('room-start').click();
+  const songOf = async (round) => {
+    await H.waitForFunction((r) => window.__ttHost?.session?.room?.game?.round === r && !!window.__ttHost.session.currentSong(), round, { timeout: 30000 });
+    return (await serverHost(H)).song;
+  };
+  const revealedAll = () => Promise.all([H, A, D].map((pg) => pg.waitForFunction(() => {
+    const v = window.__ttHost?.session?.spectatorView() || window.__ttRoom?.session?.view || window.__ttScreen?.session?.view;
+    return v?.phase === 'revealed';
+  }, null, { timeout: 15000 })));
+
+  // ----- round 1: Anouk answers; nobody taps anything any more -----
+  await Promise.all([waitRound(H, 1, true), waitRound(A, 1)]);
+  await Promise.all([landed(H), landed(A)]);
+  let song = await songOf(1);
+  let cat = (await pview(A)).game.disco.cat;
+  await answer(A, '', cat, song, 'wrong', 1);
+  await revealedAll();
+  await H.getByTestId('disco-next-auto').waitFor({ timeout: 5000 });
+  const t0 = Date.now();
+  assert(/Volgend nummer over/.test(await H.getByTestId('disco-next-auto').textContent()), 'the leader: "Volgend nummer over …"');
+  await D.getByTestId('screen-next-auto').waitFor({ timeout: 5000 });
+  await A.getByTestId('disco-next-auto').waitFor({ state: 'attached', timeout: 8000 });
+  const nexts = [(await hspec(H)).game.disco.nextAt, (await pview(A)).game.disco.nextAt, (await D.evaluate(() => window.__ttScreen.session.view.game.disco.nextAt))];
+  assert(nexts.every((x) => Number.isFinite(x) && x === nexts[0]), `one shared moment for the next song (${nexts.join(', ')})`);
+  assert(await H.getByTestId('disco-autoplay').isChecked(), 'the switch is under the leader\'s button during the game too');
+  await shot(H, 'disco-61-host-autoplay-result');
+  await shot(D, 'disco-62-tv-autoplay-result');
+  await shot(A, 'disco-63-player360-autoplay-result');
+  await Promise.all([waitRound(H, 2, true), waitRound(A, 2)]);
+  const waited = Date.now() - t0;
+  assert(waited >= 4000 && waited < 9000, `the result stayed about 6 seconds, then the next song by itself (${waited} ms)`);
+  // the music plays on the leader's device without a tap
+  await H.waitForFunction(() => { const pl = document.getElementById('player'); return !!pl && !pl.paused; }, null, { timeout: 10000 });
+
+  // ----- round 2: Automodus off during the game: no next song by itself -----
+  await landed(H);
+  await H.getByTestId('disco-autoplay').uncheck();
+  await H.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoPlay === false);
+  await landed(A);
+  song = await songOf(2);
+  cat = (await pview(A)).game.disco.cat;
+  await answer(A, '', cat, song, 'wrong', 2);
+  await revealedAll(); // the automatic reveal of the lobby is still on
+  assert((await hspec(H)).game.disco.nextAt == null, 'off: the server sets no moment for the next song');
+  // a negative needs a wait: longer than the 6 seconds Automodus would have shown the result
+  await H.waitForTimeout(6500);
+  assert((await hspec(H)).game.round === 2 && (await hspec(H)).phase === 'revealed', 'off: the leader goes on by hand again');
+  assert(await H.getByTestId('disco-next-auto').count() === 0, 'off: no countdown to the next song');
+  await H.getByTestId('room-next').click();
+  await waitRound(A, 3);
+  for (const p of [host, tv, anouk]) await p.context.close();
+}
+
 export default async function run() {
   const rooms = await startRoomServer();
   const server = await startServer();
   const browser = await launch();
   try {
-    // DISCO_GAME=5 runs only the bingo stages (while working on them)
-    if (process.env.DISCO_GAME !== '5') {
+    // DISCO_GAME=5 runs only the bingo stages, DISCO_GAME=6 only Automodus (while working on them)
+    const only = process.env.DISCO_GAME;
+    if (!only) {
       await lobbyChecks(browser, rooms, server);
       const cats = await wholeGame(browser, rooms, server);
       await hostPlaysGame(browser, rooms, server);
       await twoLines(browser, rooms, server, cats);
     }
-    await bingoStages(browser, rooms, server);
+    if (!only || only === '5') await bingoStages(browser, rooms, server);
+    if (!only || only === '6') await autoPlayGame(browser, rooms, server);
   } finally {
     await browser.close();
     server.stop();
