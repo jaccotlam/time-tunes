@@ -89,20 +89,25 @@ export async function startRoomServer({ port = null, origins = null, accountsFil
  * A phone (own browser context = own localStorage = own player id).
  * `transport`: a PeerJS signal from startSignal() (or null: PeerJS with the app's broker),
  * a room server from startRoomServer(), or 'app' (the app's own configuration).
- * Options: seed (fixed game seed for the host), fixtureDeck (default true), extra context options.
+ * Options: seed (fixed game seed for the host), fixtureDeck (default true), discoCats (the
+ * Discobingo categories a new room starts with, stored as the lobby's last settings when the page
+ * has none: by default the four classic ones the older suites play; null = the app's own
+ * default), extra context options.
  */
-export async function phone(browser, signal, { seed = null, fixtureDeck = true, ...extra } = {}) {
+export const CLASSIC_CATS = ['exact', 'artist', 'year', 'title'];
+export async function phone(browser, signal, { seed = null, fixtureDeck = true, discoCats = CLASSIC_CATS, ...extra } = {}) {
   const context = await phoneContext(browser, extra);
   if (fixtureDeck) await useFixtureDeck(context);
   const viaServer = signal && signal.kind === 'server';
   const serverValue = signal === 'app' ? null : viaServer ? signal.url : 'off';
-  await context.addInitScript(([key, cfg, seedKey, s, serverKey, server]) => {
+  await context.addInitScript(([key, cfg, seedKey, s, serverKey, server, cats]) => {
     try {
       if (cfg) localStorage.setItem(key, JSON.stringify(cfg));
       if (s != null) localStorage.setItem(seedKey, String(s));
       if (server) localStorage.setItem(serverKey, JSON.stringify(server));
+      if (cats && localStorage.getItem('timetunesr.multiSettings.v1') == null) localStorage.setItem('timetunesr.multiSettings.v1', JSON.stringify({ cats }));
     } catch { /* ignore */ }
-  }, [SIGNAL_KEY, signal && !viaServer && signal !== 'app' ? signal.config : null, SEED_KEY, seed, SERVER_KEY, serverValue]);
+  }, [SIGNAL_KEY, signal && !viaServer && signal !== 'app' ? signal.config : null, SEED_KEY, seed, SERVER_KEY, serverValue, discoCats]);
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));

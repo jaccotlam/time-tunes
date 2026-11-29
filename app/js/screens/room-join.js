@@ -10,7 +10,7 @@ import { CATEGORIES } from '../multi/disco.js';
 import { createDiscoBall } from '../discoball.js';
 import { esc, icons } from '../ui.js';
 import { gameName, quizSettingsText } from './room-ui.js';
-import { winText } from './room-disco.js';
+import { winText, catChip, viewCats } from './room-disco.js';
 import { avatarOf } from '../multi/party.js';
 
 /**
@@ -120,6 +120,7 @@ export function lobbyWaitHtml(v) {
       <b class="lobby-game-name">${esc(gameName(s.game))}</b>
       <span class="lobby-game-opts"><span class="sr-only">(</span>${opts.map((o, i) => `<span class="lobby-chip">${esc(o)}${i < opts.length - 1 ? '<span class="sr-only">,</span>' : ''}</span>`).join(' ')}<span class="sr-only">)</span></span>
     </div>
+    ${s.game === 'disco' ? `<div class="lobby-cats" data-testid="lobby-cats" data-count="${viewCats(v).length}"><span class="lobby-game-kicker">De vragen</span><span class="lobby-cats-list">${viewCats(v).map((k) => catChip(k, { short: true })).join(' ')}</span></div>` : ''}
     ${s.music === 'mix' ? '<p class="muted lobby-mix" data-testid="room-music-is-mix">Muziek: <b>Mix van de groep</b>, de favorieten van de spelers.</p>' : ''}
     <p class="lobby-hint" data-testid="lobby-hint"><span class="lobby-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>De spelleider start zo het spel.</span></p>
     <p class="muted small lobby-awake">Je scherm blijft aan zolang je in de kamer bent (als je telefoon dat toestaat). Valt hij toch op slot, dan kom je vanzelf terug in het spel.</p>

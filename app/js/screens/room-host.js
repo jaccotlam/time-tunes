@@ -5,7 +5,10 @@ import * as player from '../player.js';
 import { playableCards, PREFERRED_GAME } from '../multi/game.js';
 import { playable, playlistDeck } from '../playlist-logic.js';
 import { musicSource } from '../deck.js';
-import { DISCO_MIN_SONGS } from '../multi/disco.js';
+import { DISCO_MIN_SONGS, MIN_CATS, normalizeCats } from '../multi/disco.js';
+
+/** How long a tick of a Discobingo category waits for the server's confirmation before the screen shows the server's list. */
+const CATS_PENDING_MS = 4000;
 import { createHostSession, storedRoom } from '../multi/host-session.js';
 import { usesServer, createServerHostSession, storedServerHost, copyText } from '../multi/server-session.js';
 import { DEFAULT_GOAL } from '../logic.js';
@@ -380,7 +383,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     });
     if (vn === 'lobby') {
       const dk = deckKey();
-      region('main', JSON.stringify([r.settings, r.players.length, mixMeta, leads(), dk]), lobbyHtml);
+      region('main', JSON.stringify([r.settings, shownCats(), r.players.length, mixMeta, leads(), dk]), lobbyHtml);
       region('cta', JSON.stringify([r.players.length, r.settings, leads(), mixMeta, dk]), () => (leads() ? lobbyCta() : ''));
     } else if (vn === 'answering' && kind === 'disco') {
       region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
@@ -565,8 +568,30 @@ export function render(root, { deck: firstDeck, navigate }) {
     </form>`;
   }
 
+  /**
+   * Discobingo's categories as the leader means them: several quick ticks each build on the
+   * list the leader intends (kept until the server confirms it, or CATS_PENDING_MS), never on
+   * an echo of an earlier tick that is still on its way.
+   */
+  let catsPending = null; // { cats, until }
+  function shownCats() {
+    const srv = normalizeCats(session.room?.settings?.cats);
+    if (catsPending && Date.now() < catsPending.until && catsPending.cats.join() !== srv.join()) return catsPending.cats;
+    catsPending = null;
+    return srv;
+  }
+  function toggleCat(key, on) {
+    const base = shownCats();
+    const next = normalizeCats(on ? [...base, key] : base.filter((k) => k !== key), []);
+    if (next.length < MIN_CATS) { toast(`Kies minstens ${MIN_CATS} categorieën.`, { kind: 'warn' }); keys.main = null; draw(); return; }
+    catsPending = { cats: next, until: Date.now() + CATS_PENDING_MS };
+    setTimeout(() => { keys.main = null; draw(); }, CATS_PENDING_MS + 50); // no answer: show what the server has
+    guard(() => session.setSettings({ cats: next }));
+    draw();
+  }
+
   function lobbyHtml() {
-    const s = session.room.settings;
+    const s = { ...session.room.settings, cats: shownCats() };
     const opt = (val, title, sub) => `<label class="size-opt">
       <input type="radio" name="game" value="${val}" ${s.game === val ? 'checked' : ''} data-testid="room-game-${val}">
       <span class="size-box"><b>${title}</b><small>${sub}</small></span></label>`;
@@ -893,6 +918,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     else if (t.name === 'qtype') guard(() => session.setSettings({ qtype: t.value }));
     else if (t.name === 'qtime') guard(() => session.setSettings({ think: Number(t.value) }));
     else if (t.name === 'win') guard(() => session.setSettings({ win: t.value }));
+    else if (t.name === 'dcat') toggleCat(t.value, !!t.checked);
     else if (t.name === 'autoReveal') guard(() => session.setSettings({ autoReveal: !!t.checked }));
     else if (t.name === 'autoPlay') {
       // the tap that switches it on also unlocks the audio for the rounds the server starts

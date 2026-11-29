@@ -5,6 +5,12 @@
   --cat-artist: #ff5fa8;
   --cat-year: #ffc649;
   --cat-title: #2ed3c0;
+  --cat-decade: #b58cff;
+  --cat-year5: #ff9142;
+  --cat-pivot: #9be15d;
+  --cat-order: #ff6b6b;
+  --cat-words: #d4dbe9;
+  --cat-parity: #d9a46a;
   /* dark ink on every category colour: contrast 6.7:1 (pink) up to 11:1 (yellow) */
   --cat-ink: #170b24;
 }
@@ -12,6 +18,12 @@
 .cat-artist { --c: var(--cat-artist); }
 .cat-year { --c: var(--cat-year); }
 .cat-title { --c: var(--cat-title); }
+.cat-decade { --c: var(--cat-decade); }
+.cat-year5 { --c: var(--cat-year5); }
+.cat-pivot { --c: var(--cat-pivot); }
+.cat-order { --c: var(--cat-order); }
+.cat-words { --c: var(--cat-words); }
+.cat-parity { --c: var(--cat-parity); }
 .cat-free { --c: var(--mustard); }
 
 .cat-ico { width: 1.25em; height: 1.25em; flex: none; display: block; }
@@ -39,6 +51,30 @@
 }
 .disco-legend-tile { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--c); color: var(--cat-ink); }
 .disco-legend-tile .cat-ico { width: 22px; height: 22px; }
+/* the spelleider's choice of categories: one tile per category, ticked = in the game */
+.dcat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 6px; }
+.dcat {
+  position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 10px 7px 7px; cursor: pointer;
+  border-radius: 12px; background: rgba(0, 0, 0, .22); border: 2px solid var(--line); line-height: 1.15;
+  transition: border-color .15s, background-color .15s;
+}
+.dcat input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.dcat-ico { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; background: rgba(255, 255, 255, .08); color: var(--muted); transition: background-color .15s, color .15s; }
+.dcat-ico .cat-ico { width: 22px; height: 22px; }
+.dcat-text { display: flex; flex-direction: column; min-width: 0; }
+.dcat-text b { font-size: .95rem; }
+.dcat-text small { color: var(--muted); font-size: .78rem; font-weight: 600; overflow-wrap: anywhere; }
+.dcat.is-on, .dcat:has(input:checked) { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.dcat.is-on .dcat-ico, .dcat:has(input:checked) .dcat-ico { background: var(--c); color: var(--cat-ink); }
+.dcat:not(:has(input:checked)) { border-color: var(--line); background: rgba(0, 0, 0, .22); }
+.dcat:not(:has(input:checked)) .dcat-ico { background: rgba(255, 255, 255, .08); color: var(--muted); }
+.dcat::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 16px; height: 16px; border-radius: 50%;
+  border: 2px solid var(--line);
+}
+.dcat:has(input:checked)::after { border-color: var(--c); background: var(--c) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='%23170b24' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.dcat:has(input:focus-visible) { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.dcat:has(input:disabled) { cursor: not-allowed; }
 .room-disco-settings .room-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; }
 .room-disco-settings .muted.small { margin: 0; }
 .room-disco-settings .warn { margin: 0; }
@@ -378,3 +414,18 @@ button.dq:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .disco-stages li { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: .92rem; }
 .disco-stages b { color: var(--mustard); }
 @media (prefers-reduced-motion: reduce) { .disco-stop-word, .disco-chips-dot { animation: none; } .disco-auto-bar i { transition: none; } }
+
+/* ---------- the button categories (Decennium, Vóór of na, Ouder of nieuwer, Woorden, Even of oneven) ---------- */
+.disco-q { margin: 0; font-weight: 800; }
+.disco-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.disco-picks.is-n7 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.disco-pick {
+  min-height: 54px; padding: 8px 10px; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--c, var(--multi)) 55%, var(--line));
+  background: rgba(255, 255, 255, .06); color: var(--text); font: inherit; font-weight: 800; font-size: 1.05rem; line-height: 1.15;
+  cursor: pointer; text-align: center; overflow-wrap: anywhere; transition: background-color .12s, transform .08s;
+}
+.disco-pick:active { transform: scale(.97); }
+.disco-pick.is-on { background: var(--c, var(--multi)); color: var(--cat-ink); border-color: var(--c, var(--multi)); }
+.disco-pick:disabled { opacity: .55; cursor: default; }
+.disco-pick:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.regie-truth { margin: 0 0 6px; font-weight: 700; }

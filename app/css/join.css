@@ -202,3 +202,8 @@
   .code-cell.is-new, .code-boxes.is-shake .code-cells { animation: none !important; }
   .lp-next { animation: none !important; opacity: .7; }
 }
+
+/* Discobingo in the lobby: the categories the spelleider chose */
+.lobby-cats { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 10px; }
+.lobby-cats-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
+.lobby-cats .cat-chip { font-size: .85rem; }

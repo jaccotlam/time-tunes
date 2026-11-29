@@ -5,7 +5,7 @@
 // everybody's answers after the reveal, now and then the ranking, the winner. No controls (only
 // fullscreen and, when the line is gone, "Nu opnieuw"), no login, never music, and it writes
 // nothing to localStorage, so it can run in a second tab next to the spelleider's tab.
-import { CATEGORIES } from '../multi/disco.js';
+import { CATEGORIES, categoryOf } from '../multi/disco.js';
 import { createServerScreenSession, usesServer } from '../multi/server-session.js';
 import { ERROR_TITLES } from '../multi/server-protocol.js';
 import { normalizeCode } from '../multi/code.js';
@@ -16,7 +16,7 @@ import {
   quizQuestionHtml, quizRevealHtml, quizPodiumHtml, tickQuizClocks, quizSettingsText, standingsHtml, winnerHtml,
 } from './room-ui.js';
 import {
-  createDiscoStage, catChip, catIcon, resultWords, winText, chipSummary, chipSummaryHtml, autoTimerHtml, nextTimerHtml, tickAutoTimers,
+  createDiscoStage, catChip, catIcon, resultWords, viewCats, winText, chipSummary, chipSummaryHtml, autoTimerHtml, nextTimerHtml, tickAutoTimers,
   bingoWhoText, winnerCardHtml, stagesHtml,
 } from './room-disco.js';
 import { avatarOf } from '../multi/party.js';
@@ -149,7 +149,7 @@ function discoAnswersHtml(v, { flash = true } = {}) {
   }).join('');
   const sum = chipSummary(d);
   return `<section class="sa${rs.length > 6 ? ' is-two' : ''}" data-testid="screen-results" data-doubts="${doubts}" data-n="${rs.length}">
-    <h2 class="sa-h">Wie zat goed? ${catChip(d.cat, { short: true })}</h2>
+    <h2 class="sa-h">Wie zat goed? ${catChip(d.cat, { short: true })}${d.truth ? ` <span class="sa-truth" data-testid="screen-truth">Goed: <b>${esc(d.truth)}</b></span>` : ''}</h2>
     ${rs.length ? `<ul class="sa-list">${rows}</ul>` : '<p class="sa-empty">Niemand deed mee deze ronde.</p>'}
     <div class="sa-foot" data-testid="screen-pending" data-count="${sum.waiting.length}">${doubts ? `<p class="disco-chips-sum">${icons.eye}<span>De spelleider beslist over ${doubts === 1 ? 'een twijfelgeval' : `${doubts} twijfelgevallen`}…</span></p>`
     : sum.total ? `${chipSummaryHtml(d, { testid: 'screen-chips-summary' })}${sum.waiting.length ? `<p class="sa-wait">Kiest nog: ${namesList(sum.waiting)}</p>` : ''}` : ''}</div>
@@ -563,7 +563,7 @@ export function render(root, { params, navigate }) {
     region('game', JSON.stringify([s, session.meta?.mix?.total, session.meta?.roomName]), () => `${session.meta?.roomName ? `<p class="sl-room-name" data-testid="screen-room-name">${esc(session.meta.roomName)}</p>` : ''}<div class="sl-game" data-testid="screen-game" data-game="${esc(s.game)}">
       <span class="sl-game-name${s.game === 'disco' ? ' is-disco' : ''}">${esc(gameName(s.game))}</span>
       <span class="sl-game-set">${esc(settingsText(s))}${s.music === 'mix' ? ' · Mix van de groep' : ''}</span>
-      ${s.game === 'disco' ? `<span class="sl-cats" aria-hidden="true">${CATEGORIES.map((c) => `<span class="sl-cat cat-${c.key}">${catIcon(c.key)}</span>`).join('')}</span>` : ''}
+      ${s.game === 'disco' ? `<span class="sl-cats" aria-hidden="true">${viewCats(v).map((k) => `<span class="sl-cat cat-${k}" title="${esc(categoryOf(k)?.label || '')}">${catIcon(k)}</span>`).join('')}</span>` : ''}
     </div>`);
     const wait = !!session.meta?.waitingForOwner;
     region('foot', String(wait), () => (wait

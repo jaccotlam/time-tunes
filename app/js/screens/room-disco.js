@@ -168,13 +168,20 @@ export function autoPlayHtml(settings, { testid = 'disco-autoplay', compact = fa
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function bannerHtml(key) {
+/** The banner's one line: the instruction, with the year of the question where it has one. */
+function bannerHow(key, d) {
+  if (key === 'pivot' && Number.isInteger(d?.pivot)) return `Vóór ${d.pivot}, of ${d.pivot} en later?`;
+  if (key === 'order' && Number.isInteger(d?.prevYear)) return `Ouder of nieuwer dan ${d.prevYear}?`;
+  return INSTRUCTION[key] || '';
+}
+
+function bannerHtml(key, d = null) {
   if (!key) {
     return `<div class="disco-banner-in is-spinning"><p class="disco-banner-kicker">De discobal draait…</p><p class="disco-banner-name">Welke vraag wordt het?</p></div>`;
   }
   return `<div class="disco-banner-in cat-${esc(key)}">
     <span class="disco-banner-ico">${catIcon(key)}</span>
-    <span class="disco-banner-text"><span class="disco-banner-name">${esc(catName(key))}</span><span class="disco-banner-how">${esc(INSTRUCTION[key] || '')}</span></span>
+    <span class="disco-banner-text"><span class="disco-banner-name">${esc(catName(key))}</span><span class="disco-banner-how" data-testid="disco-banner-how">${esc(bannerHow(key, d))}</span></span>
   </div>`;
 }
 
@@ -206,6 +213,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
   };
   let doneFor = null;
   let landed = false;
+  let lastD = null;
   let timers = [];
   const clear = () => { for (const t of timers) clearTimeout(t); timers = []; };
   function setLanded(key, { quiet = false } = {}) {
@@ -215,7 +223,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
     root.dataset.state = 'landed';
     root.dataset.cat = key;
     banner.dataset.cat = key;
-    banner.innerHTML = bannerHtml(key);
+    banner.innerHTML = bannerHtml(key, lastD);
     // quiet = shown at once inside sync(): the caller is drawing already, no callback
     if (!quiet) { root.classList.add('just-landed'); onLand?.(key); }
   }
@@ -225,6 +233,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
     /** d = view.game.disco, now = server time, phase = room phase. */
     sync(d, { now, phase, round }) {
       if (!d?.cat) return;
+      lastD = d;
       if (Array.isArray(d.cats) && d.cats.join(',') !== catsKey) { useCats(d.cats); doneFor = null; landed = false; }
       const key = `${round}:${d.cat}`;
       root.dataset.phase = phase;
@@ -302,11 +311,12 @@ export function cardStatsHtml(mine, win) {
 
 /* ---------- answering ---------- */
 
-/** Literal text of an answer ({guess} | {text} | {pass}). */
-export function answerWords(a) {
+/** Literal text of an answer ({guess} | {text} | {pick} | {pass}); a pick needs its category and round (`d`). */
+export function answerWords(a, cat = null, d = {}) {
   if (!a) return '';
   if (a.pass) return 'Weet ik niet';
   if (a.guess != null) return String(a.guess);
+  if (a.pick != null) return pickLabel(cat, a.pick, d) || String(a.pick);
   if (a.text != null) return `“${a.text}”`;
   return '';
 }
@@ -314,13 +324,29 @@ export function answerWords(a) {
 /** Typed text the way the server cleans it (game.js cleanText): no control characters, single spaces. */
 const cleanTyped = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
-export function proposedAnswer(cat, value) {
+export function proposedAnswer(cat, value, ctx = {}) {
   const v = String(value ?? '');
   if (yearCat(cat)) { const g = parseYearGuess(v); return g == null ? null : { guess: g }; }
   if (cat === 'artist' || cat === 'title') { const t = cleanTyped(v); return t ? { text: t } : null; }
+  if (pickCat(cat)) return (pickOptions(cat, ctx) || []).some((o) => o.value === v) ? { pick: v } : null;
   return null;
 }
-export const sameAnswer = (a, b) => !!a && !!b && !a.pass && !b.pass && (a.guess != null ? Number(a.guess) === Number(b.guess) : a.text != null && cleanTyped(b.text) === cleanTyped(a.text));
+export const sameAnswer = (a, b) => !!a && !!b && !a.pass && !b.pass && (a.guess != null ? Number(a.guess) === Number(b.guess)
+  : a.pick != null ? a.pick === b.pick : a.text != null && cleanTyped(b.text) === cleanTyped(a.text));
+
+/**
+ * The buttons of a pick category (Decennium: all seven, always). `sent`: the answer in, its
+ * button is pressed. `action`: the data-action of a tap (the phone and the leader's own form).
+ */
+export function pickButtonsHtml(cat, d, sent, { action = 'disco-pick', disabled = false } = {}) {
+  const opts = pickOptions(cat, d) || [];
+  return `<div class="disco-picks is-${esc(cat)} is-n${opts.length}" role="group" aria-label="${esc(categoryOf(cat)?.label || 'Antwoorden')}" data-testid="disco-picks" data-count="${opts.length}">
+    ${opts.map((o) => {
+    const on = sent?.pick === o.value;
+    return `<button type="button" class="disco-pick${on ? ' is-on' : ''}" data-action="${action}" data-value="${esc(o.value)}" data-testid="disco-pick-${esc(o.value)}" aria-pressed="${on}" ${disabled ? 'disabled' : ''}>${esc(o.label)}</button>`;
+  }).join('')}
+  </div>`;
+}
 
 /**
  * The answer form of the round's category. `local` = { value } (what is typed, null = take
@@ -333,16 +359,21 @@ export function discoAnswerHtml(view, local, { sending = false } = {}) {
   const cat = d.cat;
   const sent = g.answer || null;
   const typed = yearCat(cat) || cat === 'artist' || cat === 'title';
+  const pick = pickCat(cat);
   const value = local.value != null ? local.value : sent && !sent.pass ? (yearCat(cat) ? String(sent.guess ?? '') : sent.text ?? '') : '';
   const proposed = typed ? proposedAnswer(cat, value) : null;
   const changed = !!proposed && !sameAnswer(proposed, sent);
   const state = sent?.pass && !changed ? 'pass' : sent && !changed ? 'locked' : changed ? 'changed' : 'none';
-  const stateText = state === 'locked' ? `<b>Vastgezet:</b> ${esc(answerWords(sent))}. <span class="muted">Wijzigen kan tot de onthulling.</span>`
+  const stateText = state === 'locked' ? `<b>Vastgezet:</b> ${esc(answerWords(sent, cat, d))}. <span class="muted">Wijzigen kan tot de onthulling.</span>`
     : state === 'pass' ? '<b>Je weet het niet.</b> <span class="muted">Toch een idee? Je kunt antwoorden tot de onthulling.</span>'
-      : state === 'changed' && sent && !sent.pass ? `Nog vastgezet: ${esc(answerWords(sent))}. <span class="muted">Tik op <em>Wijzig mijn antwoord</em> om dit te vervangen.</span>`
+      : state === 'changed' && sent && !sent.pass ? `Nog vastgezet: ${esc(answerWords(sent, cat, d))}. <span class="muted">Tik op <em>Wijzig mijn antwoord</em> om dit te vervangen.</span>`
         : esc(INSTRUCTION[cat] || '');
   let body = '';
-  if (yearCat(cat)) {
+  if (pick) {
+    body = `<div class="disco-field"><p class="disco-q" data-testid="disco-question">${esc(questionText(cat, d))}</p>
+      ${pickButtonsHtml(cat, d, sent && !sent.pass ? sent : null, { disabled: sending })}
+      <small class="muted" data-testid="disco-hint">${esc(HINT[cat])}.</small></div>`;
+  } else if (yearCat(cat)) {
     body = `<div class="disco-field"><label for="disco-year">${esc(QUESTION[cat])}</label>
       <input id="disco-year" class="disco-year-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="bv. 1987" value="${esc(value)}" data-testid="disco-year-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <small class="muted" data-testid="disco-hint">${esc(HINT[cat])}.</small></div>`;
@@ -379,7 +410,7 @@ export function discoController({ getView, send, refresh, sending = () => false 
     key() {
       const v = getView();
       const g = v?.game;
-      return JSON.stringify([v?.phase, g?.round, g?.disco?.cat, g?.answer, !!g?.mine, g?.mine?.marks]);
+      return JSON.stringify([v?.phase, g?.round, g?.disco?.cat, g?.disco?.pivot, g?.disco?.prevYear, g?.answer, !!g?.mine, g?.mine?.marks]);
     },
     onClick(e) {
       const a = e.target.closest('[data-action]');
@@ -388,6 +419,11 @@ export function discoController({ getView, send, refresh, sending = () => false 
       if (v?.game?.kind !== 'disco' || v.phase !== 'answering' || !v.game.mine) return false;
       const act = a.dataset.action;
       if (act === 'disco-pass') { local = { value: null }; send({ pass: true }); return true; }
+      if (act === 'disco-pick') {
+        const ans = proposedAnswer(v.game.disco.cat, a.dataset.value, v.game.disco);
+        if (ans && !sameAnswer(ans, v.game.answer)) send(ans);
+        return true;
+      }
       if (act === 'disco-lock') {
         const ans = proposedAnswer(v.game.disco.cat, local.value ?? '');
         if (ans) send(ans);
@@ -445,8 +481,16 @@ export function resultWords(r) {
   if (r.none) return 'geen antwoord';
   if (r.pass) return 'weet ik niet';
   if (r.guess != null) return String(r.guess);
+  if (r.pick != null) return r.pickText || String(r.pick);
   if (r.text != null) return `“${r.text}”`;
   return r.label || '';
+}
+
+/** "Jij koos Jaren 90; het is 1987." / "Jij zei 1987." (the own answer after the reveal). */
+export function mineSentence(r, view) {
+  if (!r || r.none || r.pass) return '';
+  if (r.pick != null) return `Jij koos ${resultWords(r)}; ${truthText(r.cat, view?.game?.reveal?.song, view?.game?.disco)}.`;
+  return `Jij zei ${resultWords(r)}.`;
 }
 export const verdictOf = (r) => (r.none ? 'none' : r.pass ? 'pass' : r.verdict || (r.correct ? 'right' : 'wrong'));
 
@@ -461,7 +505,7 @@ export function discoMyResultHtml(view) {
   const cls = v === 'right' ? 'is-good' : v === 'wrong' ? 'is-bad' : v === 'doubt' ? 'is-doubt' : 'is-none';
   let explain = '';
   if (!r.none && !r.pass) {
-    explain = `Jij zei ${esc(resultWords(r))}.`;
+    explain = esc(mineSentence(r, view));
     if (r.decided && r.auto === 'doubt' && v !== 'doubt') explain += ` De spelleider keurde het ${v === 'right' ? 'goed' : 'af'}.`;
     else if (r.overridden) explain += ' De spelleider heeft het oordeel omgedraaid.';
     else if (v === 'doubt') explain += ' Bijna goed, of net niet? Dat beslist de spelleider zo.';
@@ -717,6 +761,7 @@ export function regieHtml(view) {
   };
   return `<section class="regie" data-testid="disco-regie" data-doubts="${doubts.length}" aria-label="Regie">
     <h2 class="room-h regie-h">Regie <span class="muted">· ${catChip(d.cat, { short: true })}</span></h2>
+    ${d.truth ? `<p class="regie-truth" data-testid="disco-truth">Goed was: <b>${esc(d.truth)}</b></p>` : ''}
     ${doubts.length ? `<div class="regie-doubts" data-testid="disco-doubts" id="disco-doubts" tabindex="-1">
       <p class="regie-doubt-head"><b>${doubts.length === 1 ? 'Twijfelgeval' : `${doubts.length} twijfelgevallen`}:</b> goed of fout? Jij beslist.</p>
       <ul class="regie-list">${doubts.map(doubtRow).join('')}</ul></div>` : ''}
