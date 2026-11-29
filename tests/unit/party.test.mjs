@@ -24,7 +24,7 @@ const cards = Array.from({ length: 40 }, (_, i) => ({
 const songOf = (r) => r.game.songs[r.game.current];
 
 function discoRoom(names = ['Anouk', 'Bram', 'Cas'], settings = {}, seed = 11) {
-  let r = createRoom({ code: 'ABCD', settings: { game: 'disco', ...settings } });
+  let r = createRoom({ code: 'ABCD', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], ...settings } });
   names.forEach((n, i) => { r = addPlayer(r, { id: `p${i}`, name: n }); });
   return startGame(r, { cards, seed, now: 1000 });
 }
@@ -77,7 +77,7 @@ test('avatars: vaste lijst van ~30, geen vlaggen, huidskleuren of samengestelde 
 });
 
 test('avatars: bij binnenkomst gekozen of afgeleid, alleen in de lobby te wijzigen, overal in de weergave', () => {
-  let r = createRoom({ code: 'ABCD', host: { id: 'host1', name: 'Ilse' }, settings: { game: 'disco' } });
+  let r = createRoom({ code: 'ABCD', host: { id: 'host1', name: 'Ilse' }, settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   assert.equal(r.players[0].avatar, avatarFor('host1'));
   r = addPlayer(r, { id: 'p0', name: 'Anouk', avatar: '🦄' });
   r = addPlayer(r, { id: 'p1', name: 'Bram', avatar: 'kat' });

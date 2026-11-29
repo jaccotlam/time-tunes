@@ -79,10 +79,15 @@
 // start.play, meta.mix). Version 4 (November 2026): Discobingo (game 'disco', settings.win, stamp,
 // judge, the disco part of the view). Version 5 (November 2026): Discobingo round 3 ("Exact jaar"
 // replaces "Decennium", the bingo stop with continue {win} / finish {}, the automatic reveal
-// with hold {round} and settings.autoReveal): an old app would not know the new category. A
+// with hold {round} and settings.autoReveal): an old app would not know the new category.
+// Version 6 (November 2026): Discobingo categories chosen by the spelleider (settings.cats, the
+// catalogue in disco.js: Decennium, Jaartal ±5, Vóór of na, Ouder of nieuwer, Woorden in de titel,
+// Even of oneven jaar besides the four of before), answers by button (answer {pick}), and the
+// view's disco.cats / pivot / prevYear / truth: an old app would draw a card with squares it does
+// not know. Rooms and games stored without `cats` keep the four classic categories. A
 // phone with another version gets a clear message (health / hello / POST /rooms).
 
-export const SERVER_PROTOCOL_VERSION = 5;
+export const SERVER_PROTOCOL_VERSION = 6;
 /** Optional additions within this version that the server announces in /health `features`. */
 /** The feature of "Kies een playlist" in the group mix (v3-10 had 'mix-playlists', Deezer-based). */
 export const MIX_LISTS_FEATURE = 'mix-lists';

@@ -35,7 +35,8 @@ test('de weggehaalde onderdelen zijn echt weg (bestanden, imports, precache, fun
   assert.equal(existsSync(join(app, 'js', 'deezer.js')), false);
   const sw = readFileSync(join(app, 'sw.js'), 'utf8');
   assert.doesNotMatch(sw, /deezer/i, 'niet in de precache');
-  assert.match(sw, /const VERSION = 'v3-11';/);
+  // the cache version of the removal (v3-11) or a later one (v3-12: the Discobingo categories)
+  assert.match(sw, /const VERSION = 'v3-(1[1-9]|[2-9][0-9])';/);
   const bad = [/from ['"][./]*deezer\.js['"]/, /import\(['"][./]*deezer\.js['"]\)/, /setDeezerPreview/, /\bFEATURED\b/, /deezerItems/, /deezerUrl/, /SERVER_FEATURES = \[[^\]]*mix-playlists/, /data-testid="pl-quick/, /sheet-listen/, /pl-search-note/];
   const hits = [];
   for (const p of textFiles.filter((x) => /\.(js|mjs|html|css)$/.test(x))) {

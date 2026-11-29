@@ -6,16 +6,19 @@ import {
   CATEGORY_KEYS, CENTER, CENTER_KEY, LINES, generateDiscoCard, isValidCard, uniqueDiscoCard, discoSignature,
   freshMarks, completeLines, reachedGoal, goalCells, stampedCount, bestSquare, openSquares, lateMarks, bestLineCount,
   drawCategory, freshBag, yearRight, exactRight, normalizeWin, FREE_MARK, MAX_SAME_PER_LINE, CATEGORIES, nextGoals,
-  AUTO_REVEAL_MS, OLD_CATEGORY_KEYS,
+  AUTO_REVEAL_MS, OLD_CATEGORY_KEYS, CLASSIC_KEYS,
 } from '../../app/js/multi/disco.js';
 import { seededRandom } from '../../app/js/logic.js';
 
 test('categorieën: vaste sleutels en volgorde', () => {
-  assert.deepEqual(CATEGORY_KEYS, ['exact', 'artist', 'year', 'title']);
+  // the catalogue (disco-cats.test.mjs checks the new ones); the four classic ones come first
+  assert.deepEqual(CATEGORY_KEYS, ['exact', 'artist', 'year', 'title', 'decade', 'year5', 'pivot', 'order', 'words', 'parity']);
+  assert.deepEqual(CLASSIC_KEYS, ['exact', 'artist', 'year', 'title']);
   assert.equal(LINES.length, 12);
   assert.deepEqual(OLD_CATEGORY_KEYS, ['decade']);
-  // four clearly different colours; the two year categories never share a colour, name or css variable
-  assert.equal(new Set(CATEGORIES.map((c) => c.color)).size, 4);
+  // clearly different colours; the year categories never share a colour, name or css variable
+  assert.equal(new Set(CATEGORIES.map((c) => c.color)).size, CATEGORIES.length);
+  assert.equal(new Set(CATEGORIES.map((c) => c.cssVar)).size, CATEGORIES.length);
   const exact = CATEGORIES.find((c) => c.key === 'exact');
   const year = CATEGORIES.find((c) => c.key === 'year');
   assert.equal(exact.label, 'Exact jaar');
@@ -37,8 +40,8 @@ test('kaart: 5×5, vrije ster in het midden, 6 per categorie, nooit meer dan 2 p
     const card = generateDiscoCard(seededRandom(seed));
     assert.equal(card.length, 25);
     assert.equal(card[CENTER], CENTER_KEY);
-    for (const k of CATEGORY_KEYS) assert.equal(card.filter((x) => x === k).length, 6, `seed ${seed}: 6× ${k}`);
-    for (const l of LINES) for (const k of CATEGORY_KEYS) assert.ok(l.filter((i) => card[i] === k).length <= MAX_SAME_PER_LINE, `seed ${seed}: spreiding`);
+    for (const k of CLASSIC_KEYS) assert.equal(card.filter((x) => x === k).length, 6, `seed ${seed}: 6× ${k}`);
+    for (const l of LINES) for (const k of CLASSIC_KEYS) assert.ok(l.filter((i) => card[i] === k).length <= MAX_SAME_PER_LINE, `seed ${seed}: spreiding`);
     assert.ok(isValidCard(card));
   }
 });
@@ -126,7 +129,7 @@ function draws(n, seed, usable = () => true, state = freshBag()) {
   }
   return { out, state };
 }
-const counts = (list) => Object.fromEntries(CATEGORY_KEYS.map((k) => [k, list.filter((x) => x === k).length]));
+const counts = (list) => Object.fromEntries(CLASSIC_KEYS.map((k) => [k, list.filter((x) => x === k).length]));
 
 test('zak: na 4, 8, 12 … rondes elke categorie even vaak; nooit twee keer dezelfde achter elkaar', () => {
   for (let seed = 1; seed <= 300; seed++) {

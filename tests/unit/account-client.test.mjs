@@ -243,7 +243,7 @@ test('accountmodule: kamer klaarzetten, op het tweede toestel openen als spellei
   useServer(base);
   use('A');
   const pid = playlists.all()[0].id;
-  const r = await account.prepareRoom({ name: 'Feest zaterdag', settings: { game: 'disco', win: 'full' }, music: pid, play: 'preview', hostPlays: true, hostName: 'Ilse' });
+  const r = await account.prepareRoom({ name: 'Feest zaterdag', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], win: 'full' }, music: pid, play: 'preview', hostPlays: true, hostName: 'Ilse' });
   assert.equal(r.ok, true, JSON.stringify(r));
   const code = r.room.code;
   const list = await account.myRooms();

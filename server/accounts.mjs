@@ -38,7 +38,7 @@
 import { sha256Hex } from './sha256.mjs';
 import { evictOldest } from './policy.mjs';
 import { cleanPlaylist, cleanTrack, cleanSource, legacySource, NAME_MAX, MAX_TRACKS, BUILTIN_ID } from '../app/js/playlist-logic.js';
-import { cleanName as cleanPlayerName } from '../app/js/multi/game.js';
+import { cleanName as cleanPlayerName, legacySettings } from '../app/js/multi/game.js';
 import { cleanLinkId, cleanLinkName, LINKS_MAX } from '../app/js/spotify-links.js';
 
 export const PBKDF2_ITERATIONS = 100000; // Cloudflare's maximum for PBKDF2 in WebCrypto
@@ -770,6 +770,8 @@ export class AccountBox {
       if (out?.error === 'gone' && name === 'reset') {
         // the room is gone: make it again with the same code (when nobody else has it now)
         const opts = { settings: {}, music: 'deck', play: 'preview', hostPlays: false, hostName: 'Spelleider', ...(ref.options || {}) };
+        // a room set up before the categories could be chosen keeps the classic four it was made with
+        if (ref.options?.settings) opts.settings = legacySettings(opts.settings);
         const again = await this.rooms.create({ ...opts, name: ref.name, account: this.rec.uid, code: ref.code });
         if (again?.ok) { ref.options = roomOptions(again.room); await this.persist(); return ok({ room: { ...again.room, exists: true }, recreated: true }); }
         return fail(409, 'gone', 'Deze kamercode is niet meer vrij. Verwijder de kamer en zet een nieuwe klaar.');

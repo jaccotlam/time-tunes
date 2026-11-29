@@ -80,7 +80,7 @@ test('laat instappen: "het verst achter" telt alleen wie online is (alle drie de
 
 test('laat instappen op de server: een vertrokken speler met 0 stempels houdt de nieuwkomer niet op 0', async () => {
   const { core } = setup();
-  const { code, host, players, hub } = await room(core, { game: 'disco' });
+  const { code, host, players, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   host.send({ t: 'start', cards: cardsForServer(cards), seed: 11 });
   await flush();
   const g = () => hub.state.room.game;
@@ -121,7 +121,7 @@ test('Quiz: "x van y" telt alleen wie er is; de teller haalt "iedereen" ook als 
 test('volle kamer: de plek van wie het langst weg is (bewust vertrokken of > 2 min offline) gaat naar de nieuwkomer', async () => {
   const { core, advance } = setup();
   const ids = Array.from({ length: G.MAX_ROOM_PLAYERS }, (_, i) => `player${String(i).padStart(2, '0')}x`);
-  const { code, host, players, hub } = await room(core, { game: 'disco' }, ids);
+  const { code, host, players, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, ids);
   host.send({ t: 'start', cards: cardsForServer(cards), seed: 1 });
   await flush();
   const tokens = Object.fromEntries(ids.map((id) => [id, players[id].last('welcome').token]));
@@ -165,7 +165,7 @@ test('volle kamer: de plek van wie het langst weg is (bewust vertrokken of > 2 m
 
 test('volle kamer: de spelleider die meespeelt en een afwezige spelleider worden nooit opgegeven', async () => {
   const { core, advance } = setup();
-  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays: true, settings: { game: 'disco' } }).body;
+  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays: true, settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } }).body;
   const host = await hello(core, res.code, 'owner01', 'Ilse', res.token);
   const hub = core.rooms.get(res.code);
   for (let i = 0; i < 11; i++) await hello(core, res.code, `player${String(i).padStart(2, '0')}y`, `P${i}`);
@@ -179,7 +179,7 @@ test('volle kamer: de spelleider die meespeelt en een afwezige spelleider worden
 // ---------- 5. a doubt of an away player ----------
 test('twijfel van een afwezige: spelleider ziet hem, één tik Goed/Fout, daarna werkt "volgende"; verder wacht niets', async () => {
   const { core } = setup();
-  const { host, players, hub } = await room(core, { game: 'disco' });
+  const { host, players, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   host.send({ t: 'start', cards: cardsForServer(cards), seed: 11 });
   await flush();
   host.send({ t: 'reveal' });
@@ -210,7 +210,7 @@ test('twijfel van een afwezige: spelleider ziet hem, één tik Goed/Fout, daarna
 // ---------- 6. POST /rooms/CODE/seat ----------
 test('POST /rooms/CODE/seat: ja alleen met het juiste token; een nieuwe kamer met dezelfde code zegt nee', async () => {
   const { core } = setup();
-  const { code, players } = await room(core, { game: 'disco' });
+  const { code, players } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   const token = players.playerA1.last('welcome').token;
   const ask = (c, body) => http(core, 'POST', `/rooms/${c}/seat`, body);
   assert.deepEqual(ask(code, { id: 'playerA1', token }).body, { seat: true });
@@ -229,7 +229,7 @@ test('POST /rooms/CODE/seat: ja alleen met het juiste token; een nieuwe kamer me
   core.rooms.set(code, stranger); // a new room got the same code
   assert.deepEqual(ask(code, { id: 'playerA1', token }).body, { seat: false });
   // leaving during a game keeps the seat: still yes
-  const { code: c2, host: h2, players: p2 } = await room(core, { game: 'disco' });
+  const { code: c2, host: h2, players: p2 } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   h2.send({ t: 'start', cards: cardsForServer(cards), seed: 2 });
   await flush();
   const t2 = p2.playerB1.last('welcome').token;

@@ -37,7 +37,7 @@ function connect(core, code) {
   return p;
 }
 async function discoRoom(core, { hostPlays = false, settings = {} } = {}) {
-  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays, settings: { game: 'disco', ...settings } });
+  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays, settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], ...settings } });
   assert.equal(res.status, 201);
   const { code, token } = res.body;
   const host = connect(core, code);
@@ -76,7 +76,7 @@ test('disco op de server: weergave per ontvanger, stempelen, oordelen, volgende 
   assert.equal(d.spunAt, a.last('state').meta.now, 'servertijd van de draai (meta.now voor het klokverschil)');
   assert.equal(d.spinMs, 4000);
   assert.equal(d.decades, undefined, 'geen decennia meer');
-  assert.equal(V, 5, 'protocol 5: "Exact jaar", de bingostop, het automatische resultaat');
+  assert.equal(V, 6, 'protocol 6: de spelleider kiest de categorieën');
   assert.equal(av.game.mine.card.length, 25);
   assert.equal(av.game.mine.marks[12], '*');
   assert.equal(av.game.reveal, null);
@@ -465,6 +465,7 @@ test('disco: een spel van vóór "Exact jaar" (Decennium) gaat netjes terug naar
   const g = old.room.game;
   for (const s of Object.values(g.per)) s.card = s.card.map((k) => (k === 'exact' ? 'decade' : k));
   g.disco.decades = [1960, 1970];
+  delete g.disco.cats; // a game stored back then had no categories of its own
   // the stored state of the Durable Object (or the Node accounts file)
   const state = migrateState({ v: 1, code, createdAt: 1, lastActive: 1, claimed: true, ownerId: 'owner01', ownerName: 'Ilse', leaderId: 'owner01', leaderAwaySince: 1, members: old.members, room: old.room });
   assert.equal(state.room.phase, 'lobby');
@@ -482,7 +483,7 @@ test('disco: een spel van vóór "Exact jaar" (Decennium) gaat netjes terug naar
   await flush();
   assert.equal(p.last('error').code, 'version');
   assert.match(p.last('error').message, /Ververs de pagina/);
-  const created = http(core, 'POST', '/rooms', { v: 4, id: 'owner02', name: 'Oud', settings: { game: 'disco' } });
+  const created = http(core, 'POST', '/rooms', { v: 4, id: 'owner02', name: 'Oud', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   assert.notEqual(created.status, 201, 'een oude app maakt geen kamer');
 });
 
@@ -511,14 +512,14 @@ test('disco: een kamer opgeslagen door de vorige versie laadt (zonder settings.w
   assert.equal(hub.state.room.phase, 'answering');
   // a lobby room of the previous version can switch to Discobingo
   const lobby = migrateState({ ...JSON.parse(JSON.stringify(stored)), room: { ...G.backToLobby(room), settings: { game: 'bingo', size: 4, goal: 10, questions: 10, qtype: 'mix', think: 20, music: 'deck' } } });
-  assert.equal(G.setSettings(lobby.room, { game: 'disco' }).settings.game, 'disco');
+  assert.equal(G.setSettings(lobby.room, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }).settings.game, 'disco');
 });
 
 test('disco: 25 nummers nodig, ook bij de Mix van de groep (de lobby zegt hoeveel nog)', async () => {
-  assert.equal(mixMinimum({ game: 'disco' }, 3), 25);
-  assert.equal(mixMinimum({ game: 'disco' }, 12), 25);
+  assert.equal(mixMinimum({ game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, 3), 25);
+  assert.equal(mixMinimum({ game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, 12), 25);
   const { core } = setup();
-  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', music: 'mix' } });
+  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], music: 'mix' } });
   const { code, token } = res.body;
   const host = connect(core, code);
   host.send({ t: 'hello', v: V, code, id: 'owner01', token });
@@ -789,4 +790,51 @@ test('disco: Automodus: vanzelf onthullen, de stand 6 s laten zien, dan het volg
   tick();
   await flush();
   assert.equal(a.view().game.round, round);
+});
+
+test('disco met alle categorieën: knoppen, het jaartal van vóór of na; vóór de onthulling niets van het nummer', async () => {
+  const { core } = setup();
+  const { host, players } = await discoRoom(core, { settings: { cats: ['exact', 'artist', 'year', 'title', 'decade', 'year5', 'pivot', 'order', 'words', 'parity'] } });
+  const seen = new Set();
+  for (let round = 1; round <= 24; round++) {
+    const marks = players.map((p) => p.raw.length);
+    const song = host.last('state').lead.song;
+    const view = players[0].view();
+    const d = view.game.disco;
+    assert.equal(d.cats.length, 10);
+    seen.add(d.cat);
+    if (round === 1) assert.notEqual(d.cat, 'order', 'nooit in ronde 1');
+    assert.equal(d.pivot != null, d.cat === 'pivot');
+    assert.equal(d.prevYear != null, d.cat === 'order');
+    const kind = d.cat === 'artist' || d.cat === 'title' ? 'text' : ['exact', 'year', 'year5'].includes(d.cat) ? 'year' : 'pick';
+    for (const [i, p] of players.entries()) {
+      const answer = kind === 'text' ? { text: secretOf(i, round) } : kind === 'year' ? { guess: 1900 + i } : { pick: d.cat === 'decade' ? '60' : d.cat === 'words' ? '4' : d.cat === 'pivot' ? 'before' : d.cat === 'order' ? 'older' : 'even' };
+      p.send({ t: 'answer', round, answer });
+    }
+    await flush();
+    for (const [i, p] of players.entries()) {
+      for (const text of p.raw.slice(marks[i])) {
+        if (text === 'pong') continue;
+        if (text.includes('"t":"error"')) assert.fail(`ronde ${round} (${d.cat}): ${text}`);
+        assert.ok(!text.includes(song.title) && !text.includes(song.artist), `ronde ${round}: geen titel/artiest`);
+        assert.ok(!new RegExp(`\\b${song.year}\\b`).test(text.replace(/"pivot":\d+/g, '')), `ronde ${round} (${d.cat}): geen jaar`);
+        assert.ok(!text.includes(song.previewUrl) && !text.includes(`"${song.id}"`) && !text.includes('"reveal":{') && !text.includes('"truth":"'));
+        for (const j of [0, 1, 2]) if (j !== i) assert.ok(!text.includes(secretOf(j, round)));
+      }
+    }
+    host.send({ t: 'reveal' });
+    await flush();
+    const rv = players[0].view();
+    if (kind === 'pick') {
+      assert.equal(rv.game.reveal.mine.verdict === 'right' || rv.game.reveal.mine.verdict === 'wrong', true, 'nooit twijfel');
+      assert.ok(rv.game.disco.truth, 'het goede antwoord na de onthulling');
+      assert.ok(rv.game.reveal.mine.pickText);
+    }
+    host.send({ t: 'next' });
+    await flush();
+    const bingo = players[0].view().game.disco.bingo;
+    if (bingo) { host.send(bingo.next.length ? { t: 'continue', win: bingo.next[0] } : { t: 'finish' }); await flush(); }
+    if (players[0].view().phase !== 'answering') break;
+  }
+  assert.ok(seen.size >= 8, `bijna alle categorieën kwamen langs: ${[...seen]}`);
 });

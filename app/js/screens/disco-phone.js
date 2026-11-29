@@ -15,7 +15,7 @@ import { categoryOf, squaresToGo } from '../multi/disco.js';
 import {
   createDiscoStage, discoCardHtml, catIcon, catChip, answerWords, resultWords, discoResultsHtml,
   proposedAnswer, sameAnswer, verdictOf, winText, QUESTION, HINT, isWinner, autoTimerHtml, nextTimerHtml, tickAutoTimers,
-  bingoWhoText, winnerCardHtml, stagesHtml,
+  bingoWhoText, winnerCardHtml, stagesHtml, pickCat, pickButtonsHtml, questionText, mineSentence,
 } from './room-disco.js';
 import { patch, winnerHtml, confettiHtml, leaderAwayHtml, diagHtml } from './room-ui.js';
 import { icons, esc, vibrate } from '../ui.js';
@@ -43,7 +43,7 @@ const ss = {
   set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
-const yearCat = (cat) => cat === 'year' || cat === 'exact';
+const yearCat = (cat) => categoryOf(cat)?.kind === 'year';
 
 const CONN_TEXT = {
   idle: 'Verbinden…',
@@ -462,10 +462,26 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     if (local.k !== k) local = { k, value: null };
     const sent = sentAnswer(v);
     const sending = !!getSession()?.pending;
+    if (pickCat(cat)) {
+      // tap = in (no Indienen); "Wijzig" opens the buttons again. Ouder of nieuwer shows the
+      // previous song's year (revealed a round ago), Vóór of na its year: both are the question.
+      return {
+        keys: { main: JSON.stringify([k, cat, d.pivot, d.prevYear, sent, edit === k, sending]) },
+        head: questionHead(cat),
+        main: `<div class="ph-q disco-answer is-pick" data-testid="disco-answer" data-cat="${esc(cat)}">
+          <p class="ph-q-line" data-testid="disco-question">${esc(questionText(cat, d))}</p>
+          ${cat === 'order' && Number.isInteger(d.prevYear) ? `<p class="ph-q-prev" data-testid="disco-prev-year">Vorige nummer: <b>${esc(d.prevYear)}</b></p>` : ''}
+          ${pickButtonsHtml(cat, d, sent && !sent.pass ? sent : null, { action: 'ph-pick', disabled: sending })}
+          <p class="ph-q-hint" data-testid="disco-hint">${esc(HINT[cat])}</p>
+          <button class="ph-pass" type="button" data-action="ph-pass" data-testid="disco-pass" ${sent?.pass && edit !== k ? 'disabled' : ''}>Weet ik niet</button>
+        </div>`,
+        foot: '<p class="ph-listen" data-testid="listen-hint"><span class="ph-eq is-small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Luister naar de muziek</p>',
+      };
+    }
     let input;
     if (yearCat(cat)) {
       const val = local.value ?? (sent?.guess != null ? String(sent.guess) : '');
-      input = `<input id="ph-input" class="ph-input ph-year" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="19··" value="${esc(val)}" data-testid="disco-year-input" aria-label="${cat === 'exact' ? 'Exact jaar' : 'Jaartal'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">`;
+      input = `<input id="ph-input" class="ph-input ph-year" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="19··" value="${esc(val)}" data-testid="disco-year-input" aria-label="${esc(catName(cat))}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">`;
     } else {
       const val = local.value ?? (sent?.text ?? '');
       input = `<input id="ph-input" class="ph-input" type="text" maxlength="60" placeholder="${cat === 'artist' ? 'Artiest of band' : 'Titel'}" value="${esc(val)}" data-testid="disco-text-input" aria-label="${cat === 'artist' ? 'Artiest of band' : 'Titel'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">`;
@@ -476,7 +492,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       head: questionHead(cat),
       main: `<div class="ph-q disco-answer" data-testid="disco-answer" data-cat="${esc(cat)}">
         <label class="ph-q-line" for="ph-input">${esc(QUESTION[cat])}</label>
-        ${hint ? `<p class="ph-q-hint${cat === 'exact' ? ' is-exact' : ''}" data-testid="disco-hint">${esc(hint)}</p>` : ''}
+        ${hint ? `<p class="ph-q-hint${cat === 'exact' ? ' is-exact' : ''}${cat === 'year5' ? ' is-wide' : ''}" data-testid="disco-hint">${esc(hint)}</p>` : ''}
         ${input}
         ${stateLine(v, sent)}
         ${lockButton(v, sending)}
@@ -491,7 +507,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const editing = edit === rk(v) && sent;
     const proposed = currentProposal(v);
     const state = !editing ? 'none' : sent.pass ? 'pass' : proposed && !sameAnswer(proposed, sent) ? 'changed' : 'locked';
-    return `<p class="ph-q-now" data-testid="disco-answer-state" data-state="${state}"${editing ? '' : ' hidden'}>${editing ? `Nu ingediend: <b>${esc(answerWords(sent))}</b>` : ''}</p>`;
+    return `<p class="ph-q-now" data-testid="disco-answer-state" data-state="${state}"${editing ? '' : ' hidden'}>${editing ? `Nu ingediend: <b>${esc(answerWords(sent, v.game.disco.cat, v.game.disco))}</b>` : ''}</p>`;
   }
   function currentProposal(v) {
     const cat = v.game.disco.cat;
@@ -515,8 +531,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const sent = sentAnswer(v);
     const { answered, total } = counts(v);
     const all = total > 0 && answered >= total;
-    const words = sent?.pass ? 'Weet ik niet' : sent?.guess != null ? String(sent.guess) : sent?.text != null ? `“${sent.text}”` : '';
     const d = v.game.disco;
+    const words = answerWords(sent, cat, d);
     return {
       // the countdown key is its own moment on the server clock: a redraw does not restart it
       keys: { foot: JSON.stringify([answered, total, sent?.pass, d.autoAt]) },
@@ -542,7 +558,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
 
   function explainText(r, vv) {
     if (!r || r.none || r.pass) return '';
-    let t = `Jij zei ${resultWords(r)}.`;
+    let t = mineSentence(r, view());
     if (r.decided && r.auto === 'doubt' && vv !== 'doubt') t += ` De spelleider keurde het ${vv === 'right' ? 'goed' : 'af'}.`;
     else if (r.overridden) t += ' De spelleider heeft het oordeel omgedraaid.';
     else if (r.cat === 'exact' && vv === 'wrong') t += ' Bij Exact jaar moet het precies kloppen.';
@@ -828,6 +844,16 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       case 'ph-bingo-done': if (v) { seen = { ...seen, k: rk(v), bingo: true }; ss.set(SEEN_KEY, seen); } draw(); return true;
       case 'ph-stop-done': if (v?.game?.disco?.bingo) { seen = { ...seen, k: rk(v), stop: v.game.disco.bingo.win }; ss.set(SEEN_KEY, seen); } draw(); return true;
       case 'ph-lock': if (!a.disabled) submit(); return true;
+      case 'ph-pick':
+        if (v?.phase === 'answering' && v.game.mine && !a.disabled) {
+          const ans = proposedAnswer(v.game.disco.cat, a.dataset.value, v.game.disco);
+          const sent = sentAnswer(v);
+          edit = null;
+          if (ans && (!sent || !sameAnswer(ans, sent))) send(ans);
+          vibrate(15);
+          draw();
+        }
+        return true;
       case 'ph-pass':
         if (v?.phase === 'answering' && v.game.mine) { edit = null; local = { k: rk(v), value: null }; send({ pass: true }); vibrate(15); document.activeElement?.blur?.(); draw(); }
         return true;

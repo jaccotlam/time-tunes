@@ -22,7 +22,7 @@ const cards = Array.from({ length: 40 }, (_, i) => ({
 const songOf = (r) => r.game.songs[r.game.current];
 
 function discoRoom(names = ['Anouk', 'Bram', 'Cas'], settings = {}, deck = cards, seed = 11) {
-  let r = createRoom({ code: 'ABCD', settings: { game: 'disco', ...settings } });
+  let r = createRoom({ code: 'ABCD', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], ...settings } });
   names.forEach((n, i) => { r = addPlayer(r, { id: `p${i}`, name: n }); });
   return startGame(r, { cards: deck, seed, now: 1000 });
 }
@@ -59,7 +59,7 @@ test('instellingen: disco mag, "Winnen met" begrensd, oude standaard blijft bing
   assert.equal(r.settings.game, 'bingo', 'zonder keuze (en voor oude kamers) blijft het bingo');
   assert.equal(r.settings.win, 'line1');
   assert.equal(r.settings.autoReveal, true, 'automatisch naar het resultaat: standaard aan');
-  r = setSettings(r, { game: 'disco', win: 'full' });
+  r = setSettings(r, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], win: 'full' });
   assert.equal(r.settings.win, 'full');
   r = setSettings(r, { win: 'zeven' });
   assert.equal(r.settings.win, 'line1');
@@ -75,7 +75,7 @@ test('instellingen: disco mag, "Winnen met" begrensd, oude standaard blijft bing
 });
 
 test('start: 25 nummers nodig, ieder een andere geldige kaart met de ster, de categorie getrokken', () => {
-  let r = createRoom({ code: 'ABCD', settings: { game: 'disco' } });
+  let r = createRoom({ code: 'ABCD', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   r = addPlayer(r, { id: 'p0', name: 'A' });
   assert.throws(() => startGame(r, { cards: cards.slice(0, DISCO_MIN_SONGS - 1), seed: 1 }), (e) => e instanceof GameError && e.code === 'deck' && /25/.test(e.message));
   r = discoRoom(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']);
@@ -502,6 +502,9 @@ test('fiches na de onthulling: gelegd / kiest nog / weg / twijfel, voor de spell
 
 test('oude kamer met "Decennium": een lopend spel gaat terug naar de lobby, de rest blijft', () => {
   let r = discoRoom(['Anouk', 'Bram']);
+  // a game stored back then had no disco.cats (that came with the chosen categories)
+  const { cats: _cats, ...oldDisco } = r.game.disco;
+  r = { ...r, game: { ...r.game, disco: oldDisco } };
   const old = { ...r, game: { ...r.game, disco: { ...r.game.disco, cat: 'decade', decades: [1960, 1970] } } };
   const m = migrateRoom(old);
   assert.equal(m.phase, 'lobby');
@@ -513,7 +516,7 @@ test('oude kamer met "Decennium": een lopend spel gaat terug naar de lobby, de r
   assert.equal(migrateRoom(oldCard).phase, 'lobby');
   assert.equal(isValidRoom(oldCard), false, 'zonder migratie is hij ongeldig');
   assert.equal(migrateRoom(r), r, 'een nieuwe kamer blijft zoals hij is');
-  const lobby = createRoom({ code: 'ABCD', settings: { game: 'disco' } });
+  const lobby = createRoom({ code: 'ABCD', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   assert.equal(migrateRoom(lobby), lobby);
   r = submitAnswer(r, 'p0', rightAnswer(r));
   const shown = reveal(r);

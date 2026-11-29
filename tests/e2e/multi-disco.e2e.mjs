@@ -28,7 +28,8 @@ import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
 import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
 import { installFakeItunes, silentWav } from './fake-itunes.mjs';
-import { CATEGORY_KEYS, bestSquare, completeLines, LINES } from '../../app/js/multi/disco.js';
+// the suites here play the four classic categories (multi-helpers.mjs phone() stores them for a new room)
+import { CLASSIC_KEYS as CATEGORY_KEYS, bestSquare, completeLines, LINES } from '../../app/js/multi/disco.js';
 import { artistVerdict, titleVerdict } from '../../app/js/multi/match.js';
 
 // ---------- a playlist of 30 songs with names that can be typed wrongly in every way we need ----------

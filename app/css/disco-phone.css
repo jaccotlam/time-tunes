@@ -15,6 +15,12 @@
 .ph[data-cat="artist"] { --c: var(--cat-artist); }
 .ph[data-cat="year"] { --c: var(--cat-year); }
 .ph[data-cat="title"] { --c: var(--cat-title); }
+.ph[data-cat="decade"] { --c: var(--cat-decade); }
+.ph[data-cat="year5"] { --c: var(--cat-year5); }
+.ph[data-cat="pivot"] { --c: var(--cat-pivot); }
+.ph[data-cat="order"] { --c: var(--cat-order); }
+.ph[data-cat="words"] { --c: var(--cat-words); }
+.ph[data-cat="parity"] { --c: var(--cat-parity); }
 .ph[data-moment="spin"], .ph[data-moment="winner"], .ph[data-moment="bingo"] { --c: var(--multi); }
 @keyframes ph-fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -364,3 +370,17 @@
 .ph-stop-card { width: min(230px, 70vw); margin: 4px auto 0; }
 .ph-stop-line { margin: 0 0 6px; padding: 6px 10px; border-radius: 12px; background: rgba(255, 198, 73, .16); border: 1px solid rgba(255, 198, 73, .5); font-weight: 700; text-align: center; }
 .ph-stop-line b { color: var(--mustard); letter-spacing: .04em; }
+
+/* the button categories on the phone: big targets, the decades in two columns */
+.ph-q.is-pick .ph-q-line { font-size: clamp(1.3rem, 6.2vw, 1.75rem); }
+.ph-q-prev { margin: -4px 0 0; color: var(--muted); font-weight: 700; }
+.ph-q-prev b { color: var(--text); font-size: 1.15em; }
+.ph .disco-picks { gap: 10px; }
+.ph .disco-pick { min-height: 60px; font-size: 1.15rem; }
+.ph .disco-picks.is-n2 .disco-pick { min-height: 84px; font-size: 1.3rem; }
+.ph .disco-picks.is-n7 .disco-pick { min-height: 52px; }
+.ph-q-hint.is-wide { color: var(--cat-year5); font-weight: 800; }
+@media (max-height: 640px) {
+  .ph .disco-picks.is-n7 .disco-pick { min-height: 44px; font-size: 1.02rem; }
+  .ph .disco-picks.is-n2 .disco-pick { min-height: 64px; }
+}

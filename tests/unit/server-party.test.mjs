@@ -39,7 +39,7 @@ function connect(core, code) {
   return p;
 }
 async function partyRoom(core, { settings = {}, start = true, extra = [] } = {}) {
-  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', ...settings } });
+  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], ...settings } });
   const { code, token } = res.body;
   const host = connect(core, code);
   host.send({ t: 'hello', v: V, code, id: 'owner01', token });
@@ -337,7 +337,7 @@ test('prijsuitreiking op de server: na de winst bij spelers, spelleider en tv ge
 });
 
 test('een Discobingo-kamer van de vorige versie (geen plaatjes, reeksen, tijden) laadt en speelt verder', () => {
-  let room = G.createRoom({ code: 'KMRT', settings: { game: 'disco' } });
+  let room = G.createRoom({ code: 'KMRT', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   room = G.addPlayer(room, { id: 'playerA1', name: 'Anouk' });
   room = G.addPlayer(room, { id: 'playerB1', name: 'Bram' });
   room = G.startGame(room, { cards, seed: 3, now: 1 });

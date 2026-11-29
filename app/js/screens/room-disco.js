@@ -2,7 +2,10 @@
 // Used by room-host.js (the spelleider's screen, also on a laptop / tv) and room-player.js
 // (the phones). Everything works on a view from multi/protocol.js (viewFor); the rules live
 // in multi/disco.js and game.js, the 3D ball in discoball.js.
-import { CATEGORIES, categoryOf, CENTER, WIN_LABELS, DISCO_MIN_SONGS, AUTO_NEXT_MS } from '../multi/disco.js';
+import {
+  CATEGORIES, categoryOf, CENTER, WIN_LABELS, DISCO_MIN_SONGS, AUTO_NEXT_MS, MIN_CATS, CLASSIC_KEYS, normalizeCats,
+  pickOptions, pickLabel, titleWords,
+} from '../multi/disco.js';
 import { parseYearGuess } from '../bingo.js';
 import { createDiscoBall } from '../discoball.js';
 import { icons, esc } from '../ui.js';
@@ -14,7 +17,7 @@ if (typeof document !== 'undefined') {
   for (const c of CATEGORIES) document.documentElement.style.setProperty(c.cssVar, c.color);
 }
 
-/* ---------- the four figures (own drawings: a filled mass plus 2.2 strokes on a 24 grid) ---------- */
+/* ---------- the figures (own drawings: a filled mass plus 2.2 strokes on a 24 grid) ---------- */
 const S = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
 const FIGURES = {
   // a target with a dart in the bull's eye: exactly right (Jaartal ±2 is the hourglass)
@@ -25,6 +28,18 @@ const FIGURES = {
   year: `<path d="M6 3.2h12M6 20.8h12M7.4 3.2c0 4.6 4.6 5.6 4.6 8.8s-4.6 4.2-4.6 8.8M16.6 3.2c0 4.6-4.6 5.6-4.6 8.8s4.6 4.2 4.6 8.8" ${S}/><path d="M9 6.6h6c-.7 1.5-3 2.3-3 3.8 0-1.5-2.3-2.3-3-3.8zM8.9 19.2c.4-2.2 3.1-3 3.1-4.6 0 1.6 2.7 2.4 3.1 4.6z" fill="currentColor"/>`,
   // one eighth note
   title: `<path d="M10.6 17.4V3.6" ${S} stroke-width="2.4"/><path d="M10.6 3.2l7.6 2.6v4.2l-7.6-2.6z" fill="currentColor"/><ellipse cx="7.4" cy="17.6" rx="3.6" ry="2.9" transform="rotate(-20 7.4 17.6)" fill="currentColor"/>`,
+  // a vinyl record: Decennium
+  decade: `<path d="M12 2.6a9.4 9.4 0 1 0 0 18.8a9.4 9.4 0 1 0 0-18.8zM12 9.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0-5.6z" fill="currentColor" fill-rule="evenodd"/><circle cx="12" cy="12" r="1" fill="currentColor"/>`,
+  // a calendar with a wide band: Jaartal ±5
+  year5: `<rect x="3.4" y="5" width="17.2" height="15.6" rx="2.4" ${S}/><path d="M3.4 10h17.2M8 2.8v4M16 2.8v4" ${S}/><rect x="5.6" y="13" width="12.8" height="4.6" rx="1.4" fill="currentColor"/>`,
+  // a signpost, one arm each way: Vóór of na
+  pivot: `<path d="M12 3v18" ${S}/><path d="M10.8 4.6H4.9L2.6 7.2l2.3 2.6h5.9z" fill="currentColor"/><path d="M13.2 11.6h5.9l2.3 2.6-2.3 2.6h-5.9z" fill="currentColor"/>`,
+  // one arrow up, one down: Ouder of nieuwer
+  order: `<path d="M7.4 20.4V4.6M3.6 8.4l3.8-3.8 3.8 3.8M16.6 3.6v15.8M12.8 15.6l3.8 3.8 3.8-3.8" ${S}/>`,
+  // words as pills on lines: Woorden in de titel
+  words: '<g fill="currentColor"><rect x="2.6" y="4.4" width="8.4" height="4.2" rx="1.4"/><rect x="12.8" y="4.4" width="8.6" height="4.2" rx="1.4"/><rect x="2.6" y="10.6" width="12" height="4.2" rx="1.4"/><rect x="16.4" y="10.6" width="5" height="4.2" rx="1.4"/><rect x="2.6" y="16.8" width="6.4" height="4.2" rx="1.4"/></g>',
+  // a die showing two: Even of oneven jaar
+  parity: `<rect x="3.6" y="3.6" width="16.8" height="16.8" rx="3.6" ${S}/><circle cx="8.6" cy="8.6" r="1.9" fill="currentColor"/><circle cx="15.4" cy="15.4" r="1.9" fill="currentColor"/>`,
   free: '<path d="M12 2.6l2.8 6 6.5.7-4.9 4.4 1.4 6.4L12 16.8l-5.8 3.3 1.4-6.4-4.9-4.4 6.5-.7z" fill="currentColor"/>',
 };
 
@@ -33,23 +48,48 @@ export function catIcon(key, cls = '') {
   return `<svg class="cat-ico${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${FIGURES[key] || FIGURES.free}</svg>`;
 }
 
-/** What to do for a category, in one line. */
-export const INSTRUCTION = {
-  exact: 'Typ het jaartal: precies goed',
-  artist: 'Typ de artiest of band',
-  year: 'Typ het jaartal: 2 jaar ernaast mag',
-  title: 'Typ de titel van het nummer',
-};
-/** The one question per category (the two year categories say plainly how exact it must be). */
-export const QUESTION = {
-  exact: 'In welk jaar kwam dit uit? Precies goed!',
-  artist: 'Wie zingt of speelt dit?',
-  year: 'Uit welk jaar? 2 jaar ernaast mag',
-  title: 'Hoe heet dit nummer?',
-};
+/** What to do for a category, in one line (from the catalogue in disco.js). */
+export const INSTRUCTION = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.instruction]));
+/** The one question per category (the year categories say plainly how exact it must be). */
+export const QUESTION = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.question]));
 /** The hint under the question. */
-export const HINT = { exact: 'Precies het jaar: geen marge', year: '2 jaar ernaast mag', artist: 'Kleine typefouten mogen', title: 'Kleine typefouten mogen' };
-const yearCat = (cat) => cat === 'year' || cat === 'exact';
+export const HINT = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.hint]));
+const kindOf = (cat) => categoryOf(cat)?.kind || null;
+const yearCat = (cat) => kindOf(cat) === 'year';
+/** Does a player answer this category by tapping a button (Decennium, Vóór of na …)? */
+export const pickCat = (cat) => kindOf(cat) === 'pick';
+/** The categories a view's game or settings use (a game: fixed at its start; the lobby: the chosen ones). */
+export function viewCats(view) {
+  const d = view?.game?.disco;
+  if (Array.isArray(d?.cats) && d.cats.length) return d.cats;
+  return Array.isArray(view?.settings?.cats) ? normalizeCats(view.settings.cats) : CLASSIC_KEYS;
+}
+/** The catalogue entries of a list of keys (the disco ball's segments). */
+export const catsOf = (keys) => CATEGORIES.filter((c) => (keys || []).includes(c.key));
+
+/**
+ * The question of a round, with the year it may carry: Vóór of na names its pivot year,
+ * Ouder of nieuwer the previous song's year (both public). `d`: view.game.disco.
+ */
+export function questionText(cat, d = {}) {
+  if (cat === 'pivot' && Number.isInteger(d?.pivot)) return `Is dit nummer van vóór ${d.pivot}, of van ${d.pivot} of later?`;
+  if (cat === 'order' && Number.isInteger(d?.prevYear)) return `Ouder of nieuwer dan het vorige nummer (${d.prevYear})?`;
+  return QUESTION[cat] || '';
+}
+
+/**
+ * After the reveal: what the truth was, as the end of a sentence ("het is 1987", "de titel
+ * heeft 3 woorden"). `song`: view.game.reveal.song.
+ */
+export function truthText(cat, song, d = {}) {
+  if (!song) return '';
+  const y = song.year;
+  if (cat === 'words') { const n = titleWords(song.title); return `de titel heeft ${n === 1 ? '1 woord' : `${n} woorden`}`; }
+  if (cat === 'parity') return `${y} is ${Number(y) % 2 === 0 ? 'even' : 'oneven'}`;
+  if (cat === 'order' && Number.isInteger(d?.prevYear)) return `het is ${y}, het vorige was ${d.prevYear}`;
+  return `het is ${y}`;
+}
+
 const catName = (key) => categoryOf(key)?.label || '';
 const catShort = (key) => categoryOf(key)?.short || '';
 
@@ -58,10 +98,11 @@ export function catChip(key, { short = false, testid = '' } = {}) {
   return `<span class="cat-chip cat-${esc(key)}"${testid ? ` data-testid="${testid}"` : ''} data-cat="${esc(key)}">${catIcon(key)}<span>${esc(short ? catShort(key) : catName(key))}</span></span>`;
 }
 
-/** The legend of the four categories (lobby, rules). */
-export function legendHtml(testid = 'room-disco-legend') {
-  return `<ul class="disco-legend" data-testid="${testid}" aria-label="De vier categorieën">
-    ${CATEGORIES.map((c) => `<li class="cat-${c.key}" data-cat="${c.key}"><span class="disco-legend-tile">${catIcon(c.key)}</span><span>${esc(c.label)}</span></li>`).join('')}
+/** The legend of the categories (lobby, rules); `cats`: the keys (default all). */
+export function legendHtml(testid = 'room-disco-legend', cats = null) {
+  const list = cats ? catsOf(cats) : CATEGORIES;
+  return `<ul class="disco-legend" data-testid="${testid}" data-count="${list.length}" aria-label="De categorieën">
+    ${list.map((c) => `<li class="cat-${c.key}" data-cat="${c.key}"><span class="disco-legend-tile">${catIcon(c.key)}</span><span>${esc(c.label)}</span></li>`).join('')}
   </ul>`;
 }
 
@@ -81,7 +122,7 @@ export function discoLobbyHtml(settings, { have = 0, mix = false, autoPlay = tru
   const missing = Math.max(0, DISCO_MIN_SONGS - have);
   return `<div class="room-sub room-disco-settings" data-testid="room-disco-settings">
     <p class="disco-explain" data-testid="room-disco-explain">Een discobal kiest per nummer de vraag. Goed? Dan stempel je zelf een vakje van die kleur af op je 5×5-kaart.</p>
-    ${legendHtml()}
+    ${catPickerHtml(settings.cats)}
     <p class="room-label">Eerste bingo bij</p>
     <div class="seg room-seg" role="radiogroup" aria-label="Eerste bingo bij">${Object.keys(WIN_LABELS).map((w) => `<label class="seg-opt"><input type="radio" name="win" value="${w}" ${settings.win === w ? 'checked' : ''} data-testid="room-disco-win-${w}"><span>${esc(WIN_LABELS[w])}</span></label>`).join('')}</div>
     <p class="muted small">Een lijn is een rij, kolom of diagonaal; de ster in het midden telt mee. Bij een bingo stopt het spel; jij kiest dan: doorgaan voor 2 lijnen of een volle kaart, of stoppen.</p>
@@ -89,6 +130,26 @@ export function discoLobbyHtml(settings, { have = 0, mix = false, autoPlay = tru
     ${autoPlay ? autoPlayHtml(settings, { testid: 'room-disco-autoplay' }) : ''}
     ${!mix && missing ? `<p class="warn small" data-testid="room-disco-need" data-missing="${missing}">Voor Discobingo zijn minstens ${DISCO_MIN_SONGS} nummers nodig: nog ${missing} (${have} van ${DISCO_MIN_SONGS}). Kies een grotere playlist of de Mix van de groep.</p>` : ''}
   </div>`;
+}
+
+/**
+ * The spelleider's choice of categories: a tile per category of the catalogue (figure, name,
+ * the question), ticked = on the cards and on the ball. At least MIN_CATS: the last ticked
+ * ones can not be unticked. `cats`: the ticked keys.
+ */
+export function catPickerHtml(cats) {
+  const on = new Set(normalizeCats(cats));
+  const n = on.size;
+  const per = Math.floor(24 / n);
+  return `<p class="room-label" id="room-dcats-label">Categorieën</p>
+    <div class="dcat-grid" role="group" aria-labelledby="room-dcats-label" data-testid="room-dcats">
+      ${CATEGORIES.map((c) => {
+    const ticked = on.has(c.key);
+    const locked = ticked && n <= MIN_CATS;
+    return `<label class="dcat cat-${c.key}${ticked ? ' is-on' : ''}" data-cat="${c.key}"><input type="checkbox" name="dcat" value="${c.key}" ${ticked ? 'checked' : ''} ${locked ? 'disabled' : ''} data-testid="room-dcat-${c.key}"><span class="dcat-ico">${catIcon(c.key)}</span><span class="dcat-text"><b>${esc(c.label)}</b><small>${esc(c.question)}</small></span></label>`;
+  }).join('')}
+    </div>
+    <p class="muted small" data-testid="room-dcats-summary" data-count="${n}">${n} ${n === 1 ? 'categorie' : 'categorieën'}: ${24 % n ? `${per} of ${per + 1}` : per} vakjes per kleur op elke kaart. Minstens ${MIN_CATS}.</p>`;
 }
 
 /**
@@ -107,13 +168,20 @@ export function autoPlayHtml(settings, { testid = 'disco-autoplay', compact = fa
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function bannerHtml(key) {
+/** The banner's one line: the instruction, with the year of the question where it has one. */
+function bannerHow(key, d) {
+  if (key === 'pivot' && Number.isInteger(d?.pivot)) return `Vóór ${d.pivot}, of ${d.pivot} en later?`;
+  if (key === 'order' && Number.isInteger(d?.prevYear)) return `Ouder of nieuwer dan ${d.prevYear}?`;
+  return INSTRUCTION[key] || '';
+}
+
+function bannerHtml(key, d = null) {
   if (!key) {
     return `<div class="disco-banner-in is-spinning"><p class="disco-banner-kicker">De discobal draait…</p><p class="disco-banner-name">Welke vraag wordt het?</p></div>`;
   }
   return `<div class="disco-banner-in cat-${esc(key)}">
     <span class="disco-banner-ico">${catIcon(key)}</span>
-    <span class="disco-banner-text"><span class="disco-banner-name">${esc(catName(key))}</span><span class="disco-banner-how">${esc(INSTRUCTION[key] || '')}</span></span>
+    <span class="disco-banner-text"><span class="disco-banner-name">${esc(catName(key))}</span><span class="disco-banner-how" data-testid="disco-banner-how">${esc(bannerHow(key, d))}</span></span>
   </div>`;
 }
 
@@ -131,9 +199,21 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
   </div>`;
   const root = el.firstElementChild;
   const banner = root.querySelector('.disco-banner');
-  const ball = createDiscoBall(root.querySelector('.disco-ball-box'), { categories: CATEGORIES, size: 'auto', turnWhenLanded: big });
+  const box = root.querySelector('.disco-ball-box');
+  // the ball carries the game's categories: a new game with other ones gets a new ball
+  let catsKey = '';
+  let ball = createDiscoBall(box, { categories: CATEGORIES, size: 'auto', turnWhenLanded: big });
+  const useCats = (cats) => {
+    const key = (cats || []).join(',');
+    if (!key || key === catsKey) return;
+    catsKey = key;
+    ball.destroy();
+    box.innerHTML = '';
+    ball = createDiscoBall(box, { categories: catsOf(cats), size: 'auto', turnWhenLanded: big });
+  };
   let doneFor = null;
   let landed = false;
+  let lastD = null;
   let timers = [];
   const clear = () => { for (const t of timers) clearTimeout(t); timers = []; };
   function setLanded(key, { quiet = false } = {}) {
@@ -143,7 +223,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
     root.dataset.state = 'landed';
     root.dataset.cat = key;
     banner.dataset.cat = key;
-    banner.innerHTML = bannerHtml(key);
+    banner.innerHTML = bannerHtml(key, lastD);
     // quiet = shown at once inside sync(): the caller is drawing already, no callback
     if (!quiet) { root.classList.add('just-landed'); onLand?.(key); }
   }
@@ -153,6 +233,8 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
     /** d = view.game.disco, now = server time, phase = room phase. */
     sync(d, { now, phase, round }) {
       if (!d?.cat) return;
+      lastD = d;
+      if (Array.isArray(d.cats) && d.cats.join(',') !== catsKey) { useCats(d.cats); doneFor = null; landed = false; }
       const key = `${round}:${d.cat}`;
       root.dataset.phase = phase;
       // revealed while the ball still spun (an early Onthul): it lands at once
@@ -229,11 +311,12 @@ export function cardStatsHtml(mine, win) {
 
 /* ---------- answering ---------- */
 
-/** Literal text of an answer ({guess} | {text} | {pass}). */
-export function answerWords(a) {
+/** Literal text of an answer ({guess} | {text} | {pick} | {pass}); a pick needs its category and round (`d`). */
+export function answerWords(a, cat = null, d = {}) {
   if (!a) return '';
   if (a.pass) return 'Weet ik niet';
   if (a.guess != null) return String(a.guess);
+  if (a.pick != null) return pickLabel(cat, a.pick, d) || String(a.pick);
   if (a.text != null) return `“${a.text}”`;
   return '';
 }
@@ -241,13 +324,29 @@ export function answerWords(a) {
 /** Typed text the way the server cleans it (game.js cleanText): no control characters, single spaces. */
 const cleanTyped = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
-export function proposedAnswer(cat, value) {
+export function proposedAnswer(cat, value, ctx = {}) {
   const v = String(value ?? '');
   if (yearCat(cat)) { const g = parseYearGuess(v); return g == null ? null : { guess: g }; }
   if (cat === 'artist' || cat === 'title') { const t = cleanTyped(v); return t ? { text: t } : null; }
+  if (pickCat(cat)) return (pickOptions(cat, ctx) || []).some((o) => o.value === v) ? { pick: v } : null;
   return null;
 }
-export const sameAnswer = (a, b) => !!a && !!b && !a.pass && !b.pass && (a.guess != null ? Number(a.guess) === Number(b.guess) : a.text != null && cleanTyped(b.text) === cleanTyped(a.text));
+export const sameAnswer = (a, b) => !!a && !!b && !a.pass && !b.pass && (a.guess != null ? Number(a.guess) === Number(b.guess)
+  : a.pick != null ? a.pick === b.pick : a.text != null && cleanTyped(b.text) === cleanTyped(a.text));
+
+/**
+ * The buttons of a pick category (Decennium: all seven, always). `sent`: the answer in, its
+ * button is pressed. `action`: the data-action of a tap (the phone and the leader's own form).
+ */
+export function pickButtonsHtml(cat, d, sent, { action = 'disco-pick', disabled = false } = {}) {
+  const opts = pickOptions(cat, d) || [];
+  return `<div class="disco-picks is-${esc(cat)} is-n${opts.length}" role="group" aria-label="${esc(categoryOf(cat)?.label || 'Antwoorden')}" data-testid="disco-picks" data-count="${opts.length}">
+    ${opts.map((o) => {
+    const on = sent?.pick === o.value;
+    return `<button type="button" class="disco-pick${on ? ' is-on' : ''}" data-action="${action}" data-value="${esc(o.value)}" data-testid="disco-pick-${esc(o.value)}" aria-pressed="${on}" ${disabled ? 'disabled' : ''}>${esc(o.label)}</button>`;
+  }).join('')}
+  </div>`;
+}
 
 /**
  * The answer form of the round's category. `local` = { value } (what is typed, null = take
@@ -260,16 +359,21 @@ export function discoAnswerHtml(view, local, { sending = false } = {}) {
   const cat = d.cat;
   const sent = g.answer || null;
   const typed = yearCat(cat) || cat === 'artist' || cat === 'title';
+  const pick = pickCat(cat);
   const value = local.value != null ? local.value : sent && !sent.pass ? (yearCat(cat) ? String(sent.guess ?? '') : sent.text ?? '') : '';
   const proposed = typed ? proposedAnswer(cat, value) : null;
   const changed = !!proposed && !sameAnswer(proposed, sent);
   const state = sent?.pass && !changed ? 'pass' : sent && !changed ? 'locked' : changed ? 'changed' : 'none';
-  const stateText = state === 'locked' ? `<b>Vastgezet:</b> ${esc(answerWords(sent))}. <span class="muted">Wijzigen kan tot de onthulling.</span>`
+  const stateText = state === 'locked' ? `<b>Vastgezet:</b> ${esc(answerWords(sent, cat, d))}. <span class="muted">Wijzigen kan tot de onthulling.</span>`
     : state === 'pass' ? '<b>Je weet het niet.</b> <span class="muted">Toch een idee? Je kunt antwoorden tot de onthulling.</span>'
-      : state === 'changed' && sent && !sent.pass ? `Nog vastgezet: ${esc(answerWords(sent))}. <span class="muted">Tik op <em>Wijzig mijn antwoord</em> om dit te vervangen.</span>`
+      : state === 'changed' && sent && !sent.pass ? `Nog vastgezet: ${esc(answerWords(sent, cat, d))}. <span class="muted">Tik op <em>Wijzig mijn antwoord</em> om dit te vervangen.</span>`
         : esc(INSTRUCTION[cat] || '');
   let body = '';
-  if (yearCat(cat)) {
+  if (pick) {
+    body = `<div class="disco-field"><p class="disco-q" data-testid="disco-question">${esc(questionText(cat, d))}</p>
+      ${pickButtonsHtml(cat, d, sent && !sent.pass ? sent : null, { disabled: sending })}
+      <small class="muted" data-testid="disco-hint">${esc(HINT[cat])}.</small></div>`;
+  } else if (yearCat(cat)) {
     body = `<div class="disco-field"><label for="disco-year">${esc(QUESTION[cat])}</label>
       <input id="disco-year" class="disco-year-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="bv. 1987" value="${esc(value)}" data-testid="disco-year-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <small class="muted" data-testid="disco-hint">${esc(HINT[cat])}.</small></div>`;
@@ -306,7 +410,7 @@ export function discoController({ getView, send, refresh, sending = () => false 
     key() {
       const v = getView();
       const g = v?.game;
-      return JSON.stringify([v?.phase, g?.round, g?.disco?.cat, g?.answer, !!g?.mine, g?.mine?.marks]);
+      return JSON.stringify([v?.phase, g?.round, g?.disco?.cat, g?.disco?.pivot, g?.disco?.prevYear, g?.answer, !!g?.mine, g?.mine?.marks]);
     },
     onClick(e) {
       const a = e.target.closest('[data-action]');
@@ -315,6 +419,11 @@ export function discoController({ getView, send, refresh, sending = () => false 
       if (v?.game?.kind !== 'disco' || v.phase !== 'answering' || !v.game.mine) return false;
       const act = a.dataset.action;
       if (act === 'disco-pass') { local = { value: null }; send({ pass: true }); return true; }
+      if (act === 'disco-pick') {
+        const ans = proposedAnswer(v.game.disco.cat, a.dataset.value, v.game.disco);
+        if (ans && !sameAnswer(ans, v.game.answer)) send(ans);
+        return true;
+      }
       if (act === 'disco-lock') {
         const ans = proposedAnswer(v.game.disco.cat, local.value ?? '');
         if (ans) send(ans);
@@ -372,8 +481,16 @@ export function resultWords(r) {
   if (r.none) return 'geen antwoord';
   if (r.pass) return 'weet ik niet';
   if (r.guess != null) return String(r.guess);
+  if (r.pick != null) return r.pickText || String(r.pick);
   if (r.text != null) return `“${r.text}”`;
   return r.label || '';
+}
+
+/** "Jij koos Jaren 90; het is 1987." / "Jij zei 1987." (the own answer after the reveal). */
+export function mineSentence(r, view) {
+  if (!r || r.none || r.pass) return '';
+  if (r.pick != null) return `Jij koos ${resultWords(r)}; ${truthText(r.cat, view?.game?.reveal?.song, view?.game?.disco)}.`;
+  return `Jij zei ${resultWords(r)}.`;
 }
 export const verdictOf = (r) => (r.none ? 'none' : r.pass ? 'pass' : r.verdict || (r.correct ? 'right' : 'wrong'));
 
@@ -388,7 +505,7 @@ export function discoMyResultHtml(view) {
   const cls = v === 'right' ? 'is-good' : v === 'wrong' ? 'is-bad' : v === 'doubt' ? 'is-doubt' : 'is-none';
   let explain = '';
   if (!r.none && !r.pass) {
-    explain = `Jij zei ${esc(resultWords(r))}.`;
+    explain = esc(mineSentence(r, view));
     if (r.decided && r.auto === 'doubt' && v !== 'doubt') explain += ` De spelleider keurde het ${v === 'right' ? 'goed' : 'af'}.`;
     else if (r.overridden) explain += ' De spelleider heeft het oordeel omgedraaid.';
     else if (v === 'doubt') explain += ' Bijna goed, of net niet? Dat beslist de spelleider zo.';
@@ -644,6 +761,7 @@ export function regieHtml(view) {
   };
   return `<section class="regie" data-testid="disco-regie" data-doubts="${doubts.length}" aria-label="Regie">
     <h2 class="room-h regie-h">Regie <span class="muted">· ${catChip(d.cat, { short: true })}</span></h2>
+    ${d.truth ? `<p class="regie-truth" data-testid="disco-truth">Goed was: <b>${esc(d.truth)}</b></p>` : ''}
     ${doubts.length ? `<div class="regie-doubts" data-testid="disco-doubts" id="disco-doubts" tabindex="-1">
       <p class="regie-doubt-head"><b>${doubts.length === 1 ? 'Twijfelgeval' : `${doubts.length} twijfelgevallen`}:</b> goed of fout? Jij beslist.</p>
       <ul class="regie-list">${doubts.map(doubtRow).join('')}</ul></div>` : ''}

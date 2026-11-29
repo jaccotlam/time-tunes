@@ -12,7 +12,7 @@ import * as spotify from '../spotify.js';
 import { loadBuiltinDeck, musicSource } from '../deck.js';
 import { BUILTIN_NAME, playlistDeck, playable } from '../playlist-logic.js';
 import { playableCards, normalizeSettings, PREFERRED_GAME } from '../multi/game.js';
-import { DISCO_MIN_SONGS } from '../multi/disco.js';
+import { DISCO_MIN_SONGS, MIN_CATS, normalizeCats } from '../multi/disco.js';
 import { QUIZ_COUNTS, QUIZ_TIMES, QUIZ_MIN_SONGS } from '../multi/quiz.js';
 import { mixMinimum } from '../multi/mix.js';
 import { storedServerHost, copyText } from '../multi/server-session.js';
@@ -46,7 +46,7 @@ const songCount = (cards) => playableCards((cards || []).filter((c) => playable(
 /** "Discobingo · eerste bingo bij 2 lijnen" */
 export function gameSummary(s) {
   if (!s) return '';
-  if (s.game === 'disco') return `Discobingo · eerste bingo bij ${winText(s.win)}`;
+  if (s.game === 'disco') { const n = normalizeCats(s.cats).length; return `Discobingo · eerste bingo bij ${winText(s.win)} · ${n} categorieën`; }
   if (s.game === 'bingo') return `Bingo · kaart van ${s.size}×${s.size}`;
   if (s.game === 'quiz') return `Quiz · ${quizSettingsText(s)}`;
   return `Tijdlijn · doel ${s.goal} kaarten`;
@@ -617,6 +617,12 @@ export function render(root, { params = [], navigate }) {
     if (t.name === 'game' || t.name === 'win' || t.name === 'qtype' || num.includes(t.name)) {
       form.settings = normalizeSettings({ ...form.settings, [t.name]: num.includes(t.name) ? Number(t.value) : t.value });
     } else if (t.name === 'autoReveal' || t.name === 'autoPlay') form.settings = normalizeSettings({ ...form.settings, [t.name]: t.checked });
+    else if (t.name === 'dcat') {
+      // Discobingo's categories: at least MIN_CATS (the last ones can not be unticked)
+      const cur = normalizeCats(form.settings.cats);
+      const next = normalizeCats(t.checked ? [...cur, t.value] : cur.filter((k) => k !== t.value), []);
+      if (next.length >= MIN_CATS) form.settings = normalizeSettings({ ...form.settings, cats: next });
+    }
     else if (t.name === 'music') form.music = t.value;
     else if (t.name === 'play') form.play = t.value === 'spotify' ? 'spotify' : 'preview';
     else if (t.name === 'plays') { form.hostPlays = t.checked; return; } else return;

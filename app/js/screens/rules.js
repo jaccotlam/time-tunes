@@ -69,10 +69,10 @@ export function render(root) {
 
       <section class="rule rule-multi rule-disco" data-testid="rules-disco">
         <h2><span class="rule-num">4</span>Discobingo</h2>
-        <p>Bingo met een discobal. Ieder speelt op een eigen telefoon. Iedereen heeft een eigen 5×5-kaart met vier soorten vakjes en een ster in het midden.</p>
+        <p>Bingo met een discobal. Ieder speelt op een eigen telefoon. Iedereen heeft een eigen 5×5-kaart met een ster in het midden en vakjes in de kleuren van de categorieën die de spelleider in de kamer aanvinkt (minstens 2). Dit zijn ze allemaal:</p>
         ${legendHtml('rules-disco-legend')}
         <ol>
-          <li>Per nummer draait de discobal en kiest de vraag: <em>exact jaar</em> (precies goed, geen marge), <em>artiest of band</em>, <em>jaartal</em> (2 jaar ernaast mag) of <em>titel</em>. Alle vier komen even vaak aan de beurt.</li>
+          <li>Per nummer draait de discobal en kiest een van de gekozen categorieën; ze komen allemaal even vaak aan de beurt. Typen doe je bij <em>exact jaar</em> (precies goed), <em>jaartal</em> (2 jaar ernaast mag), <em>jaartal ±5</em>, <em>artiest of band</em> en <em>titel</em>. Tikken doe je bij <em>decennium</em> (altijd alle zeven, van de jaren 60 tot de jaren 20), <em>vóór of na</em> (een jaartal op het scherm), <em>ouder of nieuwer</em> dan het vorige nummer (even oud is goed; nooit in de eerste ronde), <em>woorden in de titel</em> (zonder wat tussen haakjes staat) en <em>even of oneven jaar</em>.</li>
           <li>De muziek komt zacht op terwijl de bal draait. Iedereen antwoordt op zijn eigen telefoon; wijzigen mag tot de onthulling. Weet je het niet? Tik op <em>Weet ik niet</em>. Heeft iedereen geantwoord, dan volgt het resultaat vanzelf na 4 seconden (de spelleider kan ook meteen onthullen of <em>Wacht nog</em> kiezen).</li>
           <li>Een kleine typefout is gewoon goed. Twijfelgeval? Dan beslist de spelleider met <em>Goed</em> of <em>Fout</em>. Elk oordeel draait hij met één tik om.</li>
           <li>Goed? Dan kies je zelf een open vakje van die kleur en leg je er je fiche op. Verplaatsen mag tot de bal weer draait. De spelleider ziet wie er nog kiest; gaat hij toch door, of ben je even weg, dan krijg je het beste vakje.</li>

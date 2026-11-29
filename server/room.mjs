@@ -58,7 +58,9 @@ const SPECTATOR = '!spectator';
  * Stored state of a room (Durable Object storage / memory). Rooms stored before the
  * "Mix van de groep" (protocol 1) have no `mix`: they get an empty one. Rooms stored before
  * Discobingo (protocol 3) have no `settings.win`: their settings are normalised (the missing
- * value gets its default, every other value stays). Nothing else changes.
+ * value gets its default, every other value stays). Rooms stored before the categories could be
+ * chosen (protocol 5) have no `settings.cats`: they keep the four classic categories, and so does
+ * a game of theirs that is still running (G.gameCats). Nothing else changes.
  */
 export function migrateState(state) {
   if (!state || typeof state !== 'object') return null;
@@ -98,7 +100,9 @@ function cleanLinkUse(u, members = null) {
   return Object.fromEntries(entries.slice(-LINK_USE_MAX).map(([mid, id]) => [mid, id.toLowerCase()]));
 }
 
-const withSettings = (room) => ({ ...room, settings: G.normalizeSettings(room.settings || {}) });
+// settings stored before the spelleider chose the Discobingo categories (protocol 5) keep the four
+// classic ones the room was made with (G.legacySettings); a new room always has `cats`
+const withSettings = (room) => ({ ...room, settings: G.normalizeSettings(G.legacySettings(room.settings || {})) });
 
 /** A member id from a phone: the right form, and never a name an empty object already answers to ("__proto__"). */
 export const validId = (id) => typeof id === 'string' && ID_RE.test(id) && G.isSafeId(id);
