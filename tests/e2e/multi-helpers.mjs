@@ -88,9 +88,14 @@ export async function startRoomServer({ port = null, origins = null } = {}) {
  * A phone (own browser context = own localStorage = own player id).
  * `transport`: a PeerJS signal from startSignal() (or null: PeerJS with the app's broker),
  * a room server from startRoomServer(), or 'app' (the app's own configuration).
- * Options: seed (fixed game seed for the host), fixtureDeck (default true), extra context options.
+ * Options: seed (fixed game seed for the host), fixtureDeck (default true), cats (bingo categories of a
+ * room made on this phone; default the classic five, null = the app's default), extra context options.
  */
-export async function phone(browser, signal, { seed = null, fixtureDeck = true, ...extra } = {}) {
+/** The five categories of the printed bingo card: what the older scripts were written for. */
+export const CLASSIC_CATS = ['period', 'decade', 'year', 'artist', 'title'];
+export const SETTINGS_KEY = 'timetunesr.multiSettings.v1';
+
+export async function phone(browser, signal, { seed = null, fixtureDeck = true, cats = CLASSIC_CATS, ...extra } = {}) {
   const context = await phoneContext(browser, extra);
   if (fixtureDeck) await useFixtureDeck(context);
   const viaServer = signal && signal.kind === 'server';
@@ -102,6 +107,12 @@ export async function phone(browser, signal, { seed = null, fixtureDeck = true, 
       if (server) localStorage.setItem(serverKey, JSON.stringify(server));
     } catch { /* ignore */ }
   }, [SIGNAL_KEY, signal && !viaServer && signal !== 'app' ? signal.config : null, SEED_KEY, seed, SERVER_KEY, serverValue]);
+  // a spelleider's room starts with these bingo categories (cats: null = the app's own default)
+  if (cats) {
+    await context.addInitScript(([key, list]) => {
+      try { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ cats: list })); } catch { /* ignore */ }
+    }, [SETTINGS_KEY, cats]);
+  }
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -148,3 +159,22 @@ export const serverHost = (hostPage) => hostPage.evaluate(() => {
   const s = window.__ttHost?.session;
   return s ? { room: s.room, song: s.currentSong(), meta: s.meta, status: s.status, code: s.code } : null;
 });
+
+/**
+ * Tick or untick a checkbox by its testid with a DOM click (the sticky start button may lie
+ * over it). The lobby is redrawn when the room answers, so look the element up again each try.
+ */
+export async function setCheck(page, testid, on) {
+  for (let i = 0; i < 40; i++) {
+    const done = await page.evaluate(([t, want]) => {
+      const el = document.querySelector(`[data-testid="${t}"]`);
+      if (!el) return false;
+      if (el.checked === want) return true;
+      el.click();
+      return false;
+    }, [testid, on]);
+    if (done) return;
+    await page.waitForTimeout(150);
+  }
+  throw new Error(`${testid} did not become ${on ? 'checked' : 'unchecked'}`);
+}

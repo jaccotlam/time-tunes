@@ -15,7 +15,11 @@ const SEED = 7;
 const view = (page) => page.evaluate(() => window.__ttRoom?.session?.view || null);
 const received = (page) => page.evaluate(() => window.__ttRoom?.session?.received || []);
 const has = (text, needle) => new RegExp(`${String(needle).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`).test(text);
-const song = async (host) => (await serverHost(host)).song;
+let lastRound = 0; // the round the players are in (waitRound): the spelleider's screen may be a message behind
+const song = async (host) => {
+  if (lastRound) await host.waitForFunction((r) => window.__ttHost?.session?.room?.game?.round === r, lastRound, { timeout: 5000 }).catch(() => {});
+  return (await serverHost(host)).song;
+};
 /** Click "Kopieer diagnose" and read what landed on the clipboard. */
 async function copyDiag(page) {
   await page.evaluate(() => navigator.clipboard.writeText(''));
@@ -32,6 +36,7 @@ async function waitView(page, v, timeout = 20000) {
   await page.locator(`[data-view="${v}"]`).first().waitFor({ timeout });
 }
 async function waitRound(page, round, timeout = 20000) {
+  lastRound = round;
   await page.waitForFunction((r) => window.__ttRoom?.session?.view?.game?.round === r && window.__ttRoom.session.view.phase === 'answering', round, { timeout });
   await page.locator('[data-testid="play-panel"]').waitFor({ timeout });
 }

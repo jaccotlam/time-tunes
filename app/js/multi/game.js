@@ -10,8 +10,8 @@
 // The Quiz runs on a clock: its transitions take `now` (server time, ms).
 import { seededRandom, shuffle, isCorrectPlacement, correctSlots, DEFAULT_GOAL } from '../logic.js';
 import {
-  generateCard, cardSignature, checkSquare, parseYearGuess, findBingo, markCount, bestLine,
-  SQUARES, SIZES, DEFAULT_SIZE,
+  generateCardFrom, buildPalette, normalizeCategories, cardSignature, checkSquare, parseYearGuess, findBingo, markCount, bestLine,
+  SQUARES, SIZES, DEFAULT_SIZE, DECADE_CHOICES,
 } from '../bingo.js';
 import { matchArtist, matchTitle } from './match.js';
 import {
@@ -59,6 +59,8 @@ export function normalizeSettings(s = {}) {
   return {
     game: GAMES.includes(s.game) ? s.game : 'bingo',
     size: SIZES.includes(Number(s.size)) ? Number(s.size) : DEFAULT_SIZE,
+    // Bingo: the categories on the cards, chosen by the spelleider in the room
+    cats: normalizeCategories(s.cats),
     goal: Math.max(MIN_GOAL, Math.min(MAX_GOAL, Math.round(Number(s.goal) || DEFAULT_GOAL))),
     ...normalizeQuizSettings(s),
     // where the songs come from: the leader's own deck, or the "Mix van de groep" (room server only)
@@ -143,12 +145,14 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
   const songs = Object.fromEntries(valid.map((c) => [c.id, c]));
   const pile = shuffle(valid.map((c) => c.id), rand);
   const per = {};
+  // squares that fit this music, from the categories the spelleider chose
+  const palette = kind === 'bingo' ? buildPalette(room.settings.cats, valid) : null;
   if (kind === 'bingo') {
     const seen = new Set();
     for (const p of room.players) {
       let card;
-      for (let guard = 0; guard < 500; guard++) {
-        card = generateCard(size, rand);
+      for (let guard = 0; guard < 25; guard++) {
+        card = generateCardFrom(palette, size, rand);
         if (!seen.has(cardSignature(card))) break;
       }
       seen.add(cardSignature(card));
@@ -158,8 +162,8 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
     for (const p of room.players) per[p.id] = { timeline: [pile.shift()] };
   }
   const game = {
-    kind, seed: seed >>> 0, size, goal, songs, pile, per,
-    round: 0, current: null, answers: {}, results: null, prev: null,
+    kind, seed: seed >>> 0, size, goal, songs, pile, per, palette,
+    round: 0, current: null, last: null, answers: {}, results: null, prev: null,
     roundWinners: [], winners: [], winLines: {}, endedBy: null, joins: 0,
   };
   return startRound({ ...room, game, phase: 'answering' });
@@ -176,7 +180,8 @@ export function startRound(room, { now = Date.now() } = {}) {
   return {
     ...room,
     phase: 'answering',
-    game: { ...g, pile, current, round: g.round + 1, answers: {}, results: null, prev: null, roundWinners: [], winLines: {} },
+    // `last`: the song before this one ("Ouder / Nieuwer dan vorige")
+    game: { ...g, pile, current, last: g.current || null, round: g.round + 1, answers: {}, results: null, prev: null, roundWinners: [], winLines: {} },
   };
 }
 
@@ -200,8 +205,9 @@ export function lateStart(room, pid) {
   if (g.kind === 'bingo') {
     const sigs = new Set(others.map((p) => cardSignature(g.per[p.id].card)));
     let card;
-    for (let guard = 0; guard < 500; guard++) {
-      card = generateCard(g.size, rand);
+    const palette = g.palette || buildPalette(room.settings.cats, Object.values(g.songs));
+    for (let guard = 0; guard < 25; guard++) {
+      card = generateCardFrom(palette, g.size, rand);
       if (!sigs.has(cardSignature(card))) break;
     }
     const marks = Array(g.size * g.size).fill(null);
@@ -244,10 +250,16 @@ export function normalizeAnswer(room, pid, answer) {
     if (!Number.isInteger(index) || index < 0 || index >= mine.card.length) throw new GameError('answer', 'Kies een vakje.');
     if (mine.marks[index] != null) throw new GameError('answer', 'Dat vakje is al afgestempeld.');
     const key = mine.card[index];
-    if (key === 'year') {
+    const sq = SQUARES[key];
+    if (sq.needsPrev && prevYearOf(g) == null) throw new GameError('answer', 'Dit vakje kan pas vanaf het tweede nummer: er is nog geen vorig nummer.');
+    if (sq.input === 'year') {
       const guess = parseYearGuess(a.guess);
       if (guess == null) throw new GameError('answer', 'Vul een jaartal in (vier cijfers).');
       return { index, guess };
+    }
+    if (sq.input === 'decade') {
+      if (!DECADE_CHOICES.includes(a.pick)) throw new GameError('answer', 'Kies een decennium.');
+      return { index, pick: a.pick };
     }
     if (key === 'artist' || key === 'title') {
       const text = String(a.text ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
@@ -259,6 +271,12 @@ export function normalizeAnswer(room, pid, answer) {
   const slot = Number(a.slot);
   if (!Number.isInteger(slot) || slot < 0 || slot > mine.timeline.length) throw new GameError('answer', 'Kies een plek in je tijdlijn.');
   return { slot };
+}
+
+/** Year of the song before the running one (null in the first round). */
+export function prevYearOf(game) {
+  const y = game?.last != null ? Number(game.songs?.[game.last]?.year) : NaN;
+  return Number.isFinite(y) ? y : null;
 }
 
 /** Store (or replace) a player's answer for the running round. */
@@ -297,8 +315,10 @@ export function judgeAnswer(game, pid, answer) {
       const m = key === 'artist' ? matchArtist(answer.text, song.artist) : matchTitle(answer.text, song.title);
       return { key, index: answer.index, text: answer.text, correct: m.ok, typed: true, doubt: m.doubt, auto: m.ok };
     }
-    const correct = checkSquare(key, song.year, key === 'year' ? answer.guess : null) === true;
-    return { key, index: answer.index, ...(key === 'year' ? { guess: answer.guess } : {}), correct };
+    const input = SQUARES[key].input;
+    const given = input === 'year' ? answer.guess : input === 'decade' ? answer.pick : null;
+    const correct = checkSquare(key, song.year, given, { prevYear: prevYearOf(game), title: song.title }) === true;
+    return { key, index: answer.index, ...(input === 'year' ? { guess: answer.guess } : {}), ...(input === 'decade' ? { pick: answer.pick } : {}), correct };
   }
   const years = mine.timeline.map((id) => game.songs[id].year);
   return {
@@ -383,7 +403,7 @@ export function finishByPile(room) {
 
 /** pool: other songs for wrong artist / title answers (a quiz from the mix); default the quiz's own songs. */
 function startQuiz(room, valid, seed, now, pool = null) {
-  const { questions, qtype, think } = room.settings;
+  const { questions, qtype, qcats, think } = room.settings;
   if (valid.length < QUIZ_MIN_SONGS) throw new GameError('deck', `Voor de quiz zijn minstens ${QUIZ_MIN_SONGS} nummers nodig.`);
   const rand = seededRandom(seed >>> 0);
   const songs = Object.fromEntries(valid.map((c) => [c.id, c]));
@@ -393,7 +413,7 @@ function startQuiz(room, valid, seed, now, pool = null) {
     ? shuffle(playableCards(pool), rand).slice(0, 400).map((c, i) => ({ id: `pool${i}`, title: String(c.title || ''), artist: String(c.artist || ''), year: Number(c.year) }))
     : null;
   const available = quizTypesFor(others ? [...valid, ...others] : valid);
-  const types = questionTypes(qtype, total, available, rand);
+  const types = questionTypes(qcats?.length ? qcats : qtype, total, available, rand);
   const per = Object.fromEntries(room.players.map((p) => [p.id, { score: 0, streak: 0, right: 0 }]));
   const game = {
     kind: 'quiz', seed: seed >>> 0, size: null, goal: null, songs, pile, per,
@@ -520,7 +540,8 @@ export function describeAnswer(game, pid, answer, { forOwner = true } = {}) {
     const key = mine?.card[answer.index];
     const sq = SQUARES[key];
     if (!sq) return '?';
-    if (key === 'year') return `${sq.label}: ${answer.guess}`;
+    if (sq.input === 'year') return `${sq.label}: ${answer.guess}`;
+    if (sq.input === 'decade') return `${sq.label}: ${SQUARES[answer.pick]?.short || SQUARES[answer.pick]?.label || '?'}`;
     if (key === 'artist' || key === 'title') return forOwner ? `${sq.label}: “${answer.text}”` : sq.label;
     return sq.label;
   }

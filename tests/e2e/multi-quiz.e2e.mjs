@@ -8,7 +8,7 @@
 // also shown at 1280×720 (laptop / tv). Last: the PeerJS route says the quiz needs the server.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, setCheck } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { QUIZ_BASE, QUIZ_SPEED } from '../../app/js/multi/quiz.js';
 
@@ -103,7 +103,8 @@ export default async function run() {
     await segCheck(H, 'room-quiz-time-15');
     await H.locator('[data-testid="room-quiz-time-15"]:checked').waitFor();
     await segCheck(H, 'room-quiz-count-10');
-    await segCheck(H, 'room-quiz-type-mix');
+    // the kinds of question: year, artist and title in turns (decade and "vóór of na" have their own script)
+    for (const [k, on] of [['year', true], ['artist', true], ['title', true], ['decade', false], ['pivot', false]]) await setCheck(H, `room-quiz-kind-${k}`, on);
     assert(/Verjaardag/.test(await H.getByTestId('room-quiz-summary').textContent()), 'the quiz plays the spelleider\'s own playlist');
     await A.waitForFunction(() => /Quiz/.test(document.querySelector('[data-testid="room-wait"]')?.textContent || '') && /15 s/.test(document.querySelector('[data-testid="room-wait"]').textContent));
     assert(true, 'players see "Quiz (10 vragen, 15 s bedenktijd, …)" in the lobby');

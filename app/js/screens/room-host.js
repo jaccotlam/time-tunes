@@ -6,7 +6,8 @@ import { playableCards } from '../multi/game.js';
 import { createHostSession, storedRoom } from '../multi/host-session.js';
 import { usesServer, createServerHostSession, storedServerHost } from '../multi/server-session.js';
 import { DEFAULT_GOAL } from '../logic.js';
-import { QUIZ_COUNTS, QUIZ_TIMES, QUIZ_MIN_SONGS, quizTypesFor } from '../multi/quiz.js';
+import { QUIZ_COUNTS, QUIZ_TIMES, QUIZ_MIN_SONGS, quizTypesFor, quizKinds, QUIZ_KINDS, QUIZ_KIND_LABELS } from '../multi/quiz.js';
+import { CATEGORIES, buildPalette, normalizeCategories, SQUARES } from '../bingo.js';
 import * as spotify from '../spotify.js';
 import { createMixShare, forgetMixShare } from '../multi/mix-share.js';
 import {
@@ -181,7 +182,7 @@ export function render(root, { deck, navigate }) {
       return ms ? mixBlockHtml(ms, m, { inGame: vn !== 'lobby', music: r.settings.music, leader: true }) : '';
     });
     if (vn === 'lobby') {
-      region('main', JSON.stringify([r.settings, r.players.length, mixMeta, leads()]), lobbyHtml);
+      region('main', JSON.stringify([lobbySettings(), r.players.length, mixMeta, leads()]), lobbyHtml);
       region('cta', JSON.stringify([r.players.length, r.settings, leads(), mixMeta]), () => (leads() ? lobbyCta() : ''));
     } else if (vn === 'answering' && kind === 'quiz') {
       const now = serverNow();
@@ -316,8 +317,21 @@ export function render(root, { deck, navigate }) {
     </form>`;
   }
 
+  /**
+   * Categories ticked here that the server has not confirmed yet. Without this a second tap
+   * during the round trip would be built on the old list and undo the first one.
+   */
+  const pend = { cats: null, qcats: null, timer: 0 };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function lobbySettings() {
+    const real = session.room.settings;
+    if (pend.cats && same(pend.cats, real.cats)) pend.cats = null;
+    if (pend.qcats && same(pend.qcats, real.qcats)) pend.qcats = null;
+    return { ...real, cats: pend.cats || normalizeCategories(real.cats), qcats: pend.qcats || quizKinds(real) };
+  }
+
   function lobbyHtml() {
-    const s = session.room.settings;
+    const s = lobbySettings();
     const opt = (val, title, sub) => `<label class="size-opt">
       <input type="radio" name="game" value="${val}" ${s.game === val ? 'checked' : ''} data-testid="room-game-${val}">
       <span class="size-box"><b>${title}</b><small>${sub}</small></span></label>`;
@@ -333,7 +347,7 @@ export function render(root, { deck, navigate }) {
         ${!viaServer ? '<p class="muted small" data-testid="room-quiz-server-only">De quiz werkt alleen via de kamerserver (die houdt de klok bij), niet bij rechtstreeks verbinden.</p>' : ''}
         ${s.game === 'quiz' ? quizSettingsHtml(s) : s.game === 'bingo' ? `<div class="size-pick room-sub">
           ${[[3, '3×3', 'snel potje'], [4, '4×4', 'standaard']].map(([n, t, sub]) => `<label class="size-opt"><input type="radio" name="size" value="${n}" ${s.size === n ? 'checked' : ''} data-testid="room-size-${n}"><span class="size-box"><b>${t}</b><small>${sub}</small></span></label>`).join('')}
-        </div>` : `<div class="stepper room-sub">
+        </div>${catsHtml(s)}` : `<div class="stepper room-sub">
           <button class="icon-btn" type="button" data-action="goal-minus" aria-label="Minder kaarten" data-testid="room-goal-minus">${icons.minus}</button>
           <output data-testid="room-goal-value"><b>${s.goal}</b> kaarten</output>
           <button class="icon-btn" type="button" data-action="goal-plus" aria-label="Meer kaarten" data-testid="room-goal-plus">${icons.plus}</button>
@@ -343,17 +357,42 @@ export function render(root, { deck, navigate }) {
     </form>`;
   }
 
+  /** Bingo: which categories come on the cards (the spelleider chooses, at least one). */
+  function catsHtml(settings) {
+    // a room from before the categories has none stored: the default ones
+    const s = { ...settings, cats: normalizeCategories(settings.cats) };
+    const mix = viaServer && s.music === 'mix';
+    const palette = mix ? null : buildPalette(s.cats, cards);
+    const example = (id) => {
+      const keys = palette?.[id];
+      if (!keys || !['period', 'decade', 'half'].includes(id)) return '';
+      return keys.slice(0, 3).map((k) => SQUARES[k].short || SQUARES[k].label).join(', ') + (keys.length > 3 ? ', …' : '');
+    };
+    return `<div class="room-sub room-cats" data-testid="room-cats">
+      <p class="room-label" id="room-cats-label">Categorieën op de kaart</p>
+      <div class="cat-pick" role="group" aria-labelledby="room-cats-label">
+        ${CATEGORIES.map((c) => `<label class="cat-opt"><input type="checkbox" name="cat" value="${c.id}" ${s.cats.includes(c.id) ? 'checked' : ''} data-testid="room-cat-${c.id}">
+          <span class="cat-box"><b>${esc(c.label)}</b><small>${esc((s.cats.includes(c.id) && example(c.id)) || c.hint)}</small></span></label>`).join('')}
+      </div>
+      <p class="muted small" data-testid="room-cats-summary" data-count="${s.cats.length}">${s.cats.length} van ${CATEGORIES.length} gekozen. Vakjes voor jaren die in deze muziek bijna niet voorkomen blijven vanzelf weg${mix ? '' : ' (hierboven staat wat er bij jouw muziek op de kaart komt)'}. Bij <b>Raad het decennium</b> kiest de speler tijdens het spelen uit alle decennia.</p>
+    </div>`;
+  }
+
   function quizSettingsHtml(s) {
     const pick = (name, list, cur, label, testid) => `<div class="seg room-seg" role="radiogroup">${list.map((v) => `<label class="seg-opt"><input type="radio" name="${name}" value="${v}" ${String(cur) === String(v) ? 'checked' : ''} data-testid="${testid}-${v}"><span>${label(v)}</span></label>`).join('')}</div>`;
-    const types = { mix: 'Mix', year: 'Jaar', artist: 'Artiest', title: 'Titel' };
+    const kinds = quizKinds(s);
     const max = Math.min(s.questions, cards.length);
     const onlyYears = !quizTypes.artist || !quizTypes.title;
     return `<div class="room-sub room-quiz-settings" data-testid="room-quiz-settings">
       <p class="room-label">Aantal vragen</p>${pick('qcount', QUIZ_COUNTS, s.questions, (n) => `${n}`, 'room-quiz-count')}
-      <p class="room-label">Soort vragen</p>${pick('qtype', Object.keys(types), s.qtype, (k) => types[k], 'room-quiz-type')}
+      <p class="room-label" id="room-qcats-label">Soorten vragen <span class="muted">(door elkaar)</span></p>
+      <div class="cat-pick cat-pick-quiz" role="group" aria-labelledby="room-qcats-label" data-testid="room-quiz-kinds">
+        ${QUIZ_KINDS.map((k) => `<label class="cat-opt"><input type="checkbox" name="qcat" value="${k}" ${kinds.includes(k) ? 'checked' : ''} data-testid="room-quiz-kind-${k}">
+          <span class="cat-box"><b>${esc(QUIZ_KIND_LABELS[k])}</b><small>${{ year: 'vier jaartallen', decade: 'alle decennia', pivot: 'vóór of na een jaar', artist: 'vier artiesten', title: 'vier titels' }[k]}</small></span></label>`).join('')}
+      </div>
       <p class="room-label">Bedenktijd</p>${pick('qtime', QUIZ_TIMES, s.think, (n) => `${n} s`, 'room-quiz-time')}
       <p class="muted small" data-testid="room-quiz-summary">${s.music === 'mix' && viaServer ? 'Muziek: <b>Mix van de groep</b>. De foute antwoorden bij artiest en titel komen uit jouw eigen muziek, zodat niemand vooraf de favorieten van een ander ziet.' : `Muziek: <b>${esc(deck.name || 'TimeTunesr-deck')}</b>. ${max < s.questions ? `Er staan maar ${cards.length} nummers in, dus ${max} vragen.` : `${max} vragen.`}`} Goed = 500 punten plus tot 500 voor snelheid, en een kleine bonus voor een reeks goede antwoorden.</p>
-      ${onlyYears && s.qtype !== 'year' ? `<p class="warn small" data-testid="room-quiz-years-only">In deze muziek staan te weinig verschillende ${!quizTypes.artist ? 'artiesten' : 'titels'} voor vier antwoorden: die vragen worden jaarvragen.</p>` : ''}
+      ${onlyYears && (!quizTypes.artist && kinds.includes('artist') || !quizTypes.title && kinds.includes('title')) ? `<p class="warn small" data-testid="room-quiz-years-only">In deze muziek staan te weinig verschillende ${!quizTypes.artist ? 'artiesten' : 'titels'} voor vier antwoorden: die vragen worden jaarvragen.</p>` : ''}
     </div>`;
   }
 
@@ -536,7 +575,19 @@ export function render(root, { deck, navigate }) {
     else if (t.name === 'game') guard(() => session.setSettings({ game: t.value }));
     else if (t.name === 'size') guard(() => session.setSettings({ size: Number(t.value) }));
     else if (t.name === 'qcount') guard(() => session.setSettings({ questions: Number(t.value) }));
-    else if (t.name === 'qtype') guard(() => session.setSettings({ qtype: t.value }));
+    else if (t.name === 'cat' || t.name === 'qcat') {
+      const key = t.name === 'cat' ? 'cats' : 'qcats';
+      const all = key === 'cats' ? CATEGORIES.map((c) => c.id) : QUIZ_KINDS;
+      const now = lobbySettings()[key];
+      const list = all.filter((id) => (id === t.value ? t.checked : now.includes(id)));
+      // at least one category stays on
+      if (!list.length) { t.checked = true; toast('Kies minstens één categorie.', { kind: 'warn' }); return; }
+      pend[key] = list;
+      clearTimeout(pend.timer);
+      pend.timer = setTimeout(() => { pend.cats = null; pend.qcats = null; if (session) draw(); }, 4000); // never confirmed: show what the room has
+      guard(() => session.setSettings(key === 'cats' ? { cats: list } : { qcats: list, qtype: list.length === 1 ? list[0] : 'mix' }));
+      draw();
+    }
     else if (t.name === 'qtime') guard(() => session.setSettings({ think: Number(t.value) }));
   }
 
@@ -585,6 +636,7 @@ export function render(root, { deck, navigate }) {
     root.removeEventListener('input', ctl.onInput);
     root.removeEventListener('keydown', onKey);
     releaseAwake();
+    clearTimeout(pend.timer);
     clearInterval(ticker);
     clearInterval(quizTicker);
     offPlayer();

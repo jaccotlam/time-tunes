@@ -18,14 +18,15 @@
 // The state's meta has `mix` {total, preview, sure, contributors, mine}: counts only, never titles.
 // hello may carry `cid`: the phone's Spotify Client ID ('' = none). The owner's goes to everybody
 // as meta.spotifyClientId (a public value, checked: 32 hex characters), so in a room only the
-// spelleider has to set Spotify up. Both are optional extra fields, so the version stays 3: an
+// spelleider has to set Spotify up. Both are optional extra fields that needed no new version: an
 // older app simply sends no cid and ignores the extra meta field, an older server ignores cid.
 //
 // Version 2 (November 2026): the Quiz (settings questions/qtype/think, playing, the quiz part of
 // the view). Version 3 (November 2026): "Mix van de groep" (mix-add, mix-clear, settings.music,
-// start.play, meta.mix). A phone with another version gets a clear message (health / hello / POST /rooms).
+// start.play, meta.mix). Version 4 (November 2026): more bingo categories and kinds of quiz
+// question, chosen in the room (settings.cats / settings.qcats; new squares on the cards). A phone with another version gets a clear message (health / hello / POST /rooms).
 
-export const SERVER_PROTOCOL_VERSION = 3;
+export const SERVER_PROTOCOL_VERSION = 4;
 /** Largest message from a phone (the deck at the start of a game). */
 export const MAX_CLIENT_MESSAGE = 512 * 1024;
 /** Every other message is small. */

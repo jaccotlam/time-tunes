@@ -8,11 +8,11 @@
 // view holds nothing about the running song: no id, no title, artist or year. Answers are
 // judged on the host.
 import { SQUARES } from '../bingo.js';
-import { describeAnswer, scoreOf, FREE } from './game.js';
+import { describeAnswer, scoreOf, prevYearOf, FREE } from './game.js';
 import { PROMPTS } from './quiz.js';
 
 /** Bump when old and new apps can not understand each other any more. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2; // 2: more bingo categories, chosen in the room
 export const MAX_MESSAGE_CHARS = 64 * 1024;
 const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'pong'];
 const HOST_TYPES = ['welcome', 'state', 'error', 'ping'];
@@ -103,6 +103,8 @@ export function viewFor(room, pid, presence = {}) {
         marks: mineState.marks.map((m) => (m == null ? null : m === FREE ? FREE : g.songs[m]?.year ?? FREE)),
         winLine: g.winLines?.[pid] || null,
       };
+      // the song before this one is known to everybody: "Ouder / Nieuwer dan vorige" needs it
+      game.prevYear = prevYearOf(g);
     } else {
       game.mine = { timeline: mineState.timeline.map((id) => songInfo(g.songs[id])) };
     }
@@ -150,7 +152,7 @@ function quizView(room, pid, revealed) {
     qtype: Q.qtype,
     onlyYears: !Q.available?.artist && !Q.available?.title,
     type: q?.type || null,
-    prompt: q ? PROMPTS[q.type] : '',
+    prompt: q ? q.prompt || PROMPTS[q.type] : '',
     options: q && room.phase !== 'won' ? q.options.slice() : [],
     startedAt: room.phase === 'answering' ? Q.startedAt : null,
     deadline: room.phase === 'answering' ? Q.deadline : null,
@@ -192,7 +194,7 @@ export function answerFromResult(r) {
   if (r.pass) return { pass: true };
   if (r.slot != null) return { slot: r.slot };
   if (r.choice != null) return { choice: r.choice };
-  return { index: r.index, guess: r.guess, text: r.text };
+  return { index: r.index, guess: r.guess, text: r.text, pick: r.pick };
 }
 
 /** Label of a bingo square for the UI. */

@@ -2,7 +2,8 @@
 // screen (room-player.js). Everything here works on a player view from multi/protocol.js
 // (viewFor), so the host's own panel looks and behaves exactly like a player's phone.
 import qrcode from '../../vendor/qrcode-generator.mjs';
-import { SQUARES, YEAR_MARGIN, parseYearGuess } from '../bingo.js';
+import { SQUARES, YEAR_MARGIN, parseYearGuess, DECADE_CHOICES, CATEGORIES } from '../bingo.js';
+import { quizKinds, QUIZ_KIND_LABELS } from '../multi/quiz.js';
 import { FREE } from '../multi/game.js';
 import { joinUrl } from '../multi/code.js';
 import { icons, esc } from '../ui.js';
@@ -99,7 +100,7 @@ export function standingsHtml(view) {
 /* ---------- answering: the player's own card / timeline ---------- */
 
 /** Local (not yet sent) choice of the player: { index, guess, text } or { slot }. */
-export function emptyChoice() { return { index: null, guess: '', text: '', slot: null }; }
+export function emptyChoice() { return { index: null, guess: '', text: '', pick: null, slot: null }; }
 
 /** The answer the local choice would send, or null when it is not complete. */
 export function choiceToAnswer(view, choice) {
@@ -107,16 +108,18 @@ export function choiceToAnswer(view, choice) {
   if (!g?.mine) return null;
   if (g.kind === 'bingo') {
     if (choice.index == null) return null;
-    const key = g.mine.card[choice.index];
-    if (key === 'year') return parseYearGuess(choice.guess) == null ? null : { index: choice.index, guess: choice.guess };
-    if (key === 'artist' || key === 'title') return choice.text.trim() ? { index: choice.index, text: choice.text.trim() } : null;
+    const sq = SQUARES[g.mine.card[choice.index]];
+    if (sq.needsPrev && g.prevYear == null) return null;
+    if (sq.input === 'year') return parseYearGuess(choice.guess) == null ? null : { index: choice.index, guess: choice.guess };
+    if (sq.input === 'decade') return DECADE_CHOICES.includes(choice.pick) ? { index: choice.index, pick: choice.pick } : null;
+    if (sq.input === 'text') return choice.text.trim() ? { index: choice.index, text: choice.text.trim() } : null;
     return { index: choice.index };
   }
   return choice.slot == null ? null : { slot: choice.slot };
 }
 
 const sameAnswer = (a, b) => !!a && !!b && JSON.stringify(normalizeForCompare(a)) === JSON.stringify(normalizeForCompare(b));
-const normalizeForCompare = (a) => (a.pass ? { pass: true } : a.slot != null ? { slot: a.slot } : { index: a.index, guess: a.guess != null ? Number(a.guess) : undefined, text: a.text || undefined });
+const normalizeForCompare = (a) => (a.pass ? { pass: true } : a.slot != null ? { slot: a.slot } : { index: a.index, guess: a.guess != null ? Number(a.guess) : undefined, text: a.text || undefined, pick: a.pick || undefined });
 
 /** Short text for a sent answer. */
 export function answerText(view, a) {
@@ -125,10 +128,16 @@ export function answerText(view, a) {
   if (view.game.kind === 'timeline') return slotLabel(view.game.mine.timeline.map((c) => c.year), a.slot);
   const key = view.game.mine.card[a.index];
   const sq = SQUARES[key];
-  if (key === 'year') return `${sq.label}: ${a.guess}`;
+  if (sq.input === 'year') return `${sq.label}: ${a.guess}`;
+  if (sq.input === 'decade') return `${sq.label}: ${decadeName(a.pick)}`;
   if (key === 'artist' || key === 'title') return `${sq.label}: “${a.text}”`;
   return sq.label;
 }
+
+const decadeName = (key) => SQUARES[key]?.short || SQUARES[key]?.label || '?';
+
+/** The chosen bingo categories in words ("Ruime periode, Vast decennium, …"). */
+export const categoriesText = (cats) => CATEGORIES.filter((c) => (cats || []).includes(c.id)).map((c) => c.label).join(', ');
 
 export function slotLabel(years, i) {
   if (years.length === 0) return 'Hier';
@@ -200,9 +209,19 @@ export function answerPanelHtml(view, choice, { sending = false } = {}) {
     if (choice.index != null) {
       const key = g.mine.card[choice.index];
       const sq = SQUARES[key];
-      if (key === 'year') {
-        detail = `<div class="ra-detail" data-testid="answer-detail"><label for="ra-year">Welk jaar? <span class="muted">(±${YEAR_MARGIN} is goed)</span></label>
+      if (sq.needsPrev && g.prevYear == null) {
+        detail = `<p class="ra-detail warn" data-testid="answer-detail" data-blocked="true"><span><b>${esc(sq.label)}</b> kan pas vanaf het tweede nummer: er is nog geen vorig nummer. Kies een ander vakje of pas.</span></p>`;
+      } else if (sq.input === 'year') {
+        detail = `<div class="ra-detail" data-testid="answer-detail"><label for="ra-year">Welk jaar? <span class="muted">(${key === 'year' ? `±${YEAR_MARGIN} is goed` : 'precies goed'})</span></label>
           <input id="ra-year" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="bv. 1987" value="${esc(choice.guess)}" data-testid="answer-year-input" autocomplete="off" enterkeyhint="done"></div>`;
+      } else if (sq.input === 'decade') {
+        // always every decade, whatever the music is
+        detail = `<div class="ra-detail" data-testid="answer-detail"><p class="ra-q" id="ra-decade">Uit welk decennium is dit nummer?</p>
+          <div class="decade-pick" role="radiogroup" aria-labelledby="ra-decade" data-testid="answer-decades">
+            ${DECADE_CHOICES.map((k) => `<button type="button" class="decade-opt${choice.pick === k ? ' is-chosen' : ''}" role="radio" aria-checked="${choice.pick === k}" data-action="decade-pick" data-pick="${k}" data-testid="answer-decade-${k}"><b>${esc(decadeName(k))}</b><small>${esc(SQUARES[k].range || SQUARES[k].sub)}</small></button>`).join('')}
+          </div></div>`;
+      } else if (sq.kind === 'order') {
+        detail = `<p class="ra-detail" data-testid="answer-detail"><span>Je kiest <b>${esc(sq.label)}</b>: het vorige nummer was uit <b data-testid="answer-prev-year">${esc(g.prevYear)}</b>. <span class="muted">Even oud telt ook.</span></span></p>`;
       } else if (key === 'artist' || key === 'title') {
         detail = `<div class="ra-detail" data-testid="answer-detail"><label for="ra-text">${key === 'artist' ? 'Wie is de artiest?' : 'Hoe heet het nummer?'}</label>
           <input id="ra-text" type="text" maxlength="60" placeholder="${key === 'artist' ? 'Typ de artiest' : 'Typ de titel'}" value="${esc(choice.text)}" data-testid="answer-text-input" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
@@ -215,7 +234,8 @@ export function answerPanelHtml(view, choice, { sending = false } = {}) {
     const sel = choice.slot;
     body = viewTimeline(g.mine.timeline, { selectable: true, selected: sel, locked: sent && sel == null ? sent.slot : null, name: view.you?.name });
   }
-  const lockLabel = sending ? 'Versturen…' : state === 'locked' ? 'Vastgezet' : !proposed ? (g.kind === 'bingo' ? (choice.index == null ? 'Kies een vakje' : 'Vul je antwoord in') : 'Kies een plek') : sent ? 'Wijzig mijn antwoord' : 'Zet vast';
+  const sqNow = g.kind === 'bingo' && choice.index != null ? SQUARES[g.mine.card[choice.index]] : null;
+  const lockLabel = sending ? 'Versturen…' : state === 'locked' ? 'Vastgezet' : !proposed ? (g.kind === 'bingo' ? (choice.index == null ? 'Kies een vakje' : sqNow.needsPrev && g.prevYear == null ? 'Kies een ander vakje' : sqNow.input === 'decade' ? 'Kies een decennium' : 'Vul je antwoord in') : 'Kies een plek') : sent ? 'Wijzig mijn antwoord' : 'Zet vast';
   const stateText = state === 'locked'
     ? `<b>Vastgezet:</b> ${esc(answerText(view, sent))}. <span class="muted">Wijzigen kan tot de onthulling.</span>`
     : state === 'changed' && sent ? `Nog vastgezet: ${esc(answerText(view, sent))}. <span class="muted">Tik op wijzigen om dit te vervangen.</span>`
@@ -252,7 +272,7 @@ export function answerController({ getView, send, refresh }) {
     key() {
       const v = getView();
       const g = v?.game;
-      return JSON.stringify([v?.phase, g?.kind, g?.round, g?.mine, g?.answer, choice.index, choice.slot]);
+      return JSON.stringify([v?.phase, g?.kind, g?.round, g?.mine, g?.answer, g?.prevYear, choice.index, choice.slot, choice.pick]);
     },
     onClick(e) {
       const a = e.target.closest('[data-action]');
@@ -263,10 +283,15 @@ export function answerController({ getView, send, refresh }) {
       if (act === 'cell') {
         const i = Number(a.dataset.index);
         if (v.game.mine.marks[i] != null) return true;
-        if (choice.index !== i) choice = { ...choice, index: i, guess: '', text: '' };
+        if (choice.index !== i) choice = { ...choice, index: i, guess: '', text: '', pick: null };
         refresh();
         const inp = document.querySelector('[data-testid="answer-year-input"], [data-testid="answer-text-input"]');
         if (inp) inp.focus({ preventScroll: false });
+        return true;
+      }
+      if (act === 'decade-pick') {
+        choice = { ...choice, pick: a.dataset.pick };
+        refresh();
         return true;
       }
       if (act === 'slot') {
@@ -332,7 +357,8 @@ export function myResultHtml(view) {
   if (r.none) { text = 'Je hebt niet geantwoord'; cls = 'is-none'; } else if (r.pass) { text = 'Je hebt gepast'; cls = 'is-none'; } else if (r.correct) { text = view.game.kind === 'bingo' ? 'Goed! Vakje afgestempeld' : 'Goed! De kaart is van jou'; cls = 'is-good'; } else { text = view.game.kind === 'bingo' ? 'Helaas, het vakje blijft open' : 'Helaas, de kaart gaat weg'; cls = 'is-bad'; }
   let explain = '';
   if (!r.none && !r.pass) {
-    if (view.game.kind === 'bingo' && r.key === 'year') explain = `Jij zei ${esc(r.guess)}; het is ${esc(song.year)}.`;
+    if (view.game.kind === 'bingo' && SQUARES[r.key]?.input === 'year') explain = `Jij zei ${esc(r.guess)}; het is ${esc(song.year)}.`;
+    else if (view.game.kind === 'bingo' && SQUARES[r.key]?.input === 'decade') explain = `Jij koos ${esc(decadeName(r.pick))}; het is ${esc(song.year)}.`;
     else if (r.typed) explain = `Jij typte “${esc(r.text)}”.${r.overridden ? ' De spelleider heeft het oordeel omgedraaid.' : ''}`;
     else if (view.game.kind === 'timeline' && !r.correct && r.correctSlots?.length) explain = `Hij hoorde ${esc(slotLabel(view.game.reveal.before?.map((c) => c.year) || [], r.correctSlots[0]).toLowerCase())}.`;
     else if (view.game.kind === 'timeline' && view.game.reveal.before) explain = `Jij koos: ${esc(slotLabel(view.game.reveal.before.map((c) => c.year), r.slot).toLowerCase())}.`;
@@ -513,12 +539,11 @@ export function leaderAwayHtml(meta, { awayMs }) {
 
 /* ---------- Quiz ---------- */
 
-const LETTER = ['A', 'B', 'C', 'D'];
+const LETTER = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 const plural = (n, one, more) => `${n} ${n === 1 ? one : more}`;
-const QTYPE_LABEL = { mix: 'jaar, artiest en titel door elkaar', year: 'jaartallen', artist: 'artiesten', title: 'titels' };
 
 /** "10 vragen, 20 s bedenktijd, …" for the lobby of a player. */
-export const quizSettingsText = (s) => `${s.questions} vragen, ${s.think} s bedenktijd, ${QTYPE_LABEL[s.qtype] || QTYPE_LABEL.mix}`;
+export const quizSettingsText = (s) => `${s.questions} vragen, ${s.think} s bedenktijd, vragen over: ${quizKinds(s).map((k) => QUIZ_KIND_LABELS[k].toLowerCase()).join(', ')}`;
 
 /** Seconds left on the quiz clock (server time), or null while the clock waits for the music. */
 export function quizLeft(q, serverNow) {
@@ -581,7 +606,7 @@ export function quizQuestionHtml(view, { selectable = false, serverNow = Date.no
       ${clockHtml(q, serverNow)}
     </div>
     <h2 class="quiz-prompt" data-testid="quiz-prompt">${esc(q.prompt)}</h2>`}
-    <div class="quiz-options${selectable ? '' : ' is-show'}">
+    <div class="quiz-options n-${q.options.length}${selectable ? '' : ' is-show'}">
       ${q.options.map((o, i) => `${selectable ? `<button type="button" class="quiz-opt${chosen === i ? ' is-chosen' : ''}" data-action="quiz-pick" data-choice="${i}" data-testid="quiz-option-${i}" ${open ? '' : 'disabled'} aria-pressed="${chosen === i}">` : `<div class="quiz-opt" data-testid="quiz-show-option-${i}">`}
         <span class="quiz-letter" aria-hidden="true">${LETTER[i]}</span><span class="quiz-text">${esc(o)}</span>${selectable ? '</button>' : '</div>'}`).join('')}
     </div>

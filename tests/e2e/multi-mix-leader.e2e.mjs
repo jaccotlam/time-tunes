@@ -130,36 +130,18 @@ export default async function run() {
     old = await startOldApp();
     if (!old) assert(true, `old app (${OLD_REF}) not in this git checkout: check skipped`);
     else {
+      // the server now speaks protocol 4 (more categories): an app from before that gets a clear message
       const ev = await mixPhone(browser, rooms, old.url, { top: ACCOUNTS.anouk.top.slice(0, 6) }, { clientId: OWN_CID });
       const E = ev.page;
       all.push(E);
-      await joinRoom(E, old.url, code, 'Eva', { via: 'link' });
-      await waitForPlayers(H, 4);
-      assert(true, 'old app joins a room of the new server (same protocol version, no message about versions)');
-      await E.getByTestId('mix-share').waitFor();
-      await shareFavourites(E);
-      await E.waitForURL(`${old.url}#/kamer/${code}`, { timeout: 20000 });
-      await waitShared(E, 6);
-      await H.waitForFunction(() => document.querySelector('[data-testid="mix-counts"]')?.dataset.contributors === '4', null, { timeout: 20000 });
-      assert(authorizes(ev).at(-1).clientId === OWN_CID, 'old app shares its favourites as before (own Client ID)');
-      // the old app as spelleider: its hello has no cid; new players get the clear explanation
-      const oldHost = await mixPhone(browser, rooms, old.url, ACCOUNTS.ilse, { clientId: OWN_CID });
-      all.push(oldHost.page);
-      await oldHost.page.goto(`${old.url}#/spelleider`);
-      const code3 = await createRoom(oldHost.page);
-      const fien = await mixPhone(browser, rooms, base, ACCOUNTS.bram, { clientId: false });
-      all.push(fien.page);
-      await joinRoom(fien.page, base, code3, 'Fien', { via: 'link' });
-      await fien.page.getByTestId('mix-no-client').waitFor();
-      await waitForPlayers(oldHost.page, 1);
-      assert(true, 'old app as spelleider on the new server: room works, a new player without Client ID gets the explanation');
-      // a short game in the old leader's room: nothing broke
-      await oldHost.page.getByTestId('room-size-3').check();
-      await oldHost.page.getByTestId('room-start').click();
-      await fien.page.locator('[data-testid="play-panel"]').waitFor({ timeout: 20000 });
-      assert(true, 'and a game starts in it');
+      await E.goto(`${old.url}#/kamer/${code}`);
+      await E.getByTestId('join-name').fill('Eva');
+      await E.getByTestId('join-submit').click();
+      await E.locator('[data-testid="room-error"][data-code="version"]').waitFor({ timeout: 20000 });
+      assert(/[Vv]ervers/.test(await E.getByTestId('room-error').textContent()), 'an old app (older protocol) is told to refresh instead of joining with squares it does not know');
+      assert(await E.getByTestId('room-reload').count() === 1, 'with a button to refresh the page');
     }
-    assert(await contributors(H) === (old ? 4 : 3), 'room counts are right');
+    assert(await contributors(H) === 3, 'room counts are right');
     assert(all.every((p) => !p.errors.length), `no page errors (${all.flatMap((p) => p.errors).join('; ')})`);
   } finally {
     await browser.close();

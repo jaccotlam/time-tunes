@@ -58,6 +58,7 @@ export function render(root) {
         <p>Speel Bingo of Tijdlijn samen, terwijl iedereen op zijn eigen telefoon antwoordt.</p>
         <ol>
           <li>De spelleider kiest <em>Maak een kamer</em>. Zijn toestel speelt de muziek: zet het op een speaker. De spelleider mag zelf ook meespelen.</li>
+          <li>Bij Bingo kiest de spelleider in de kamer welke categorieën op de kaarten komen, zoals <em>Raad het decennium</em> (je kiest dan uit alle decennia), <em>Vijf jaar</em>, <em>Ouder of nieuwer dan het vorige nummer</em> of <em>Exact jaar</em>. De vakjes passen zich aan de muziek aan: bij vooral recente nummers geen <em>Jaren 70</em>.</li>
           <li>De rest kiest <em>Doe mee</em> en vult de kamercode van 4 letters in, of scant de QR-code op het scherm van de spelleider.</li>
           <li>Per nummer antwoordt iedereen tegelijk op zijn eigen kaart of tijdlijn en zet zijn antwoord vast. Wijzigen mag tot de onthulling.</li>
           <li>De spelleider onthult. De app controleert alle antwoorden; bij een getypte artiest of titel tellen kleine typefouten niet, en bij twijfel draait de spelleider het oordeel met één tik om.</li>
@@ -69,7 +70,7 @@ export function render(root) {
         <h2><span class="rule-num">4</span>Quiz</h2>
         <p>Een muziekquiz voor een verjaardag of feestje, met ieder een eigen telefoon. De spelleider kiest de muziek (het ingebouwde deck of een eigen playlist), het aantal vragen, de soort vragen en de bedenktijd.</p>
         <ol>
-          <li>Het nummer speelt bij de spelleider. Op elke telefoon staat dezelfde vraag met vier antwoorden: <em>uit welk jaar</em>, <em>wie is de artiest</em> of <em>hoe heet dit nummer</em>.</li>
+          <li>Het nummer speelt bij de spelleider. Op elke telefoon staat dezelfde vraag met antwoorden om uit te kiezen: <em>uit welk jaar</em>, <em>uit welk decennium</em> (alle decennia), <em>van vóór of na een jaar</em>, <em>wie is de artiest</em> of <em>hoe heet dit nummer</em>. De spelleider kiest in de kamer welke soorten vragen meedoen.</li>
           <li>De klok start zodra de muziek speelt. Je kiest één antwoord; wijzigen kan niet.</li>
           <li>Goed is 500 punten plus tot 500 extra voor snelheid: hoe sneller, hoe meer. Meerdere goede antwoorden achter elkaar geven een kleine bonus. Fout of geen antwoord: 0 punten.</li>
           <li>Heeft iedereen geantwoord of is de tijd om, dan volgt het antwoord met de tussenstand. Na de laatste vraag staan de beste drie op het podium; gelijke punten delen de plek.</li>

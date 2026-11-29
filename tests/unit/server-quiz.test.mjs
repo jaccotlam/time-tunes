@@ -32,7 +32,7 @@ function connect(core, code) {
   return p;
 }
 async function quizRoom(core, { hostPlays = false } = {}) {
-  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays, settings: { game: 'quiz', questions: 10, think: 20 } });
+  const res = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', hostPlays, settings: { game: 'quiz', questions: 10, qtype: 'mix', think: 20 } });
   const { code, token } = res.body;
   const host = connect(core, code);
   host.send({ t: 'hello', v: V, code, id: 'owner01', token });

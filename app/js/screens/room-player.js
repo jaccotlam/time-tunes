@@ -13,7 +13,7 @@ import {
   patch, connBadge, playersHtml, standingsHtml, answerPanelHtml, answerController, myResultHtml, songHtml,
   roundResultsHtml, winnerHtml, confettiHtml, viewBingoCard, viewTimeline, gameName,
   keepAwake, diagHtml, diagKey, diagVisible, leaderAwayHtml,
-  quizQuestionHtml, quizRevealHtml, quizPodiumHtml, quizLeft, tickQuizClocks, quizSettingsText,
+  quizQuestionHtml, quizRevealHtml, quizPodiumHtml, quizLeft, tickQuizClocks, quizSettingsText, categoriesText,
 } from './room-ui.js';
 
 export const name = 'room-player';
@@ -235,6 +235,7 @@ export function render(root, { params, navigate }) {
       <span class="room-check" aria-hidden="true">${icons.check}</span>
       <h2>Je doet mee, ${esc(v.you?.name || '')}!</h2>
       <p class="muted">Wacht tot de spelleider het spel start. Gekozen spel: <b>${esc(gameName(v.settings.game))}</b>${v.settings.game === 'bingo' ? ` (${v.settings.size}×${v.settings.size})` : v.settings.game === 'quiz' ? ` (${esc(quizSettingsText(v.settings))})` : ` (doel ${v.settings.goal} kaarten)`}.</p>
+      ${v.settings.game === 'bingo' && v.settings.cats ? `<p class="muted" data-testid="room-cats-chosen">Op de kaart: ${esc(categoriesText(v.settings.cats))}.</p>` : ''}
       ${v.settings.music === 'mix' ? '<p class="muted" data-testid="room-music-is-mix">Muziek: <b>Mix van de groep</b>, de favorieten van de spelers.</p>' : ''}
       <p class="muted small">Je scherm blijft aan zolang je in de kamer bent (als je telefoon dat toestaat). Valt hij toch op slot, dan kom je vanzelf terug in het spel.</p>
     </div>`;

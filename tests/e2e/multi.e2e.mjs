@@ -37,7 +37,7 @@ async function bingoAnswer(page, a) {
 }
 
 /** A correct bingo answer for this view and song (prefers the square that brings a line closest). */
-function goodBingo(v, s, { typo = false } = {}) {
+function goodBingo(v, s, { typo = false, typed = true } = {}) {
   const { card, marks } = v.game.mine;
   const n = v.game.size;
   const lines = [];
@@ -46,7 +46,7 @@ function goodBingo(v, s, { typo = false } = {}) {
   lines.push([...Array(n)].map((_, i) => i * n + i), [...Array(n)].map((_, i) => i * n + n - 1 - i));
   const score = (i) => Math.max(...lines.filter((l) => l.includes(i)).map((l) => l.filter((j) => marks[j] != null).length));
   const open = card.map((k, i) => ({ k, i })).filter((o) => marks[o.i] == null)
-    .filter((o) => o.k === 'artist' || o.k === 'title' || checkSquare(o.k, s.year, s.year) === true)
+    .filter((o) => (typed && (o.k === 'artist' || o.k === 'title')) || (o.k !== 'artist' && o.k !== 'title' && checkSquare(o.k, s.year, s.year) === true))
     .sort((a, b) => score(b.i) - score(a.i));
   const o = open[0];
   if (!o) return { pass: true };
@@ -206,7 +206,7 @@ export default async function run() {
     for (const p of [A, B]) await waitRound(p, 3);
     s = await song(H);
     const bBefore = await view(B);
-    const bAns = goodBingo(bBefore, s);
+    const bAns = goodBingo(bBefore, s, { typed: false }); // a typed artist or title would stand in his own locked answer
     await bingoAnswer(B, bAns.pass ? { pass: true } : bAns);
     await B.reload();
     await waitRound(B, 3);
