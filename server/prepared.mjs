@@ -97,7 +97,13 @@ function editPrepared(hub, patch) {
   let room = s.room;
   if ('settings' in patch || 'music' in patch) {
     const music = 'music' in patch ? patch.music : p.music;
-    room = G.setSettings(room, { ...('settings' in patch ? patch.settings : {}), music: music === 'mix' ? 'mix' : 'deck' });
+    try {
+      room = G.setSettings(room, { ...('settings' in patch ? patch.settings : {}), music: music === 'mix' ? 'mix' : 'deck' });
+    } catch (e) {
+      // a rule of the settings themselves (fewer than two Discobingo categories)
+      if (e instanceof G.GameError) return { ok: false, status: 400, error: 'bad', message: e.message };
+      throw e;
+    }
   }
   if ('hostName' in patch) {
     s.ownerName = patch.hostName;

@@ -142,7 +142,7 @@ export function viewFor(room, pid, presence = {}) {
     game.reveal = {
       // a song from the "Mix van de groep" says whose favourite it was (names only, after the reveal)
       song: Array.isArray(cur.by) && cur.by.length ? { ...songInfo(cur), by: cur.by.map(String).slice(0, 13) } : songInfo(cur),
-      mine: r ? { ...r, label: describeAnswer(g, pid, answerFromResult(r)) } : null,
+      mine: r ? { ...r, label: describeAnswer(g, pid, answerFromResult(r)), ...(g.kind === 'disco' && r.pick != null ? { pickText: pickLabel(r.cat ?? g.disco.cat, r.pick, g.disco) || null } : {}) } : null,
       // before the reveal: what the timeline / card looked like when you answered
       before: g.kind === 'timeline' && g.prev?.[pid] ? g.prev[pid].timeline.map((id) => songInfo(g.songs[id])) : null,
       results: room.players.filter((p) => g.results[p.id]).map((p) => ({
