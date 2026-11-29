@@ -9,11 +9,14 @@
 // judged on the host.
 import { SQUARES } from '../bingo.js';
 import {
-  describeAnswer, scoreOf, FREE, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary,
+  describeAnswer, scoreOf, FREE, gameCats, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary,
 } from './game.js';
 import { avatarOf } from './party.js';
 import { PROMPTS } from './quiz.js';
-import { goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS, AUTO_NEXT_MS } from './disco.js';
+import {
+  goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS, AUTO_NEXT_MS,
+  categoryOf, pickLabel, pickTruth,
+} from './disco.js';
 
 /** Bump when old and new apps can not understand each other any more. */
 export const PROTOCOL_VERSION = 1;
@@ -232,8 +235,16 @@ function discoView(room, pid, revealed, presence = {}) {
   const fastest = shown || (room.phase === 'won' && g.current && g.results) ? own(g.disco, 'fastest') ?? null : null;
   const fastPlayer = fastest ? room.players.find((p) => p.id === fastest) : null;
   const summary = room.phase === 'won' ? discoSummary(room) : null;
+  // the round's question may carry a year: Vóór of na its pivot (public: it is the question),
+  // Ouder of nieuwer the previous song's year (revealed a round ago). Nothing of the running song.
+  const cur = live && g.current ? g.songs[g.current] : null;
   return {
     cat: live ? D.cat : null,
+    cats: gameCats(g).slice(), // the categories of this game (the ball's colours, the legend)
+    pivot: live && D.cat === 'pivot' && Number.isInteger(D.pivot) ? D.pivot : null,
+    prevYear: live && D.cat === 'order' && Number.isInteger(D.prevYear) ? D.prevYear : null,
+    // after the reveal, for a button category: the right answer in words ("Jaren 80")
+    truth: shown && cur && categoryOf(D.cat)?.kind === 'pick' ? pickTruth(D.cat, cur, D) : null,
     spin: g.round, // a new value = a new spin of the ball
     spunAt: live ? D.spunAt : null, // server time (compare with meta.now): an old spin is not animated again
     spinMs: SPIN_MS,
@@ -332,6 +343,8 @@ function discoResult(g, id) {
     doubt: r.verdict === 'doubt',
     text: r.text ?? null,
     guess: r.guess ?? null,
+    pick: r.pick ?? null, // a tapped answer and its label ("Jaren 90")
+    pickText: r.pick != null ? pickLabel(r.cat ?? g.disco.cat, r.pick, g.disco) || null : null,
     stamped,
     noSquare: !!r.correct && !choosableSquares(g, id).length,
   };
@@ -345,7 +358,7 @@ export function answerFromResult(r) {
   if (r.pass) return { pass: true };
   if (r.slot != null) return { slot: r.slot };
   if (r.choice != null) return { choice: r.choice };
-  if (r.cat) return { guess: r.guess, text: r.text };
+  if (r.cat) return { guess: r.guess, text: r.text, pick: r.pick };
   return { index: r.index, guess: r.guess, text: r.text };
 }
 

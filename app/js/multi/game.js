@@ -20,10 +20,11 @@ import {
   QUIZ_GRACE_MS, QUIZ_MIN_SONGS, LETTERS,
 } from './quiz.js';
 import {
-  CATEGORY_KEYS, CENTER_KEY, CELLS, DISCO_MIN_SONGS, categoryOf, uniqueDiscoCard, discoSignature, freshMarks,
+  CENTER_KEY, CELLS, DISCO_MIN_SONGS, categoryOf, uniqueDiscoCard, discoSignature, freshMarks,
   stampedCount, reachedGoal, goalCells, openSquares, bestSquare, lateMarks,
-  yearRight, exactRight, drawCategory, freshBag, normalizeWin, isValidCard, CENTER, WINS, squaresToGo,
+  yearGuessRight, drawCategory, freshBag, normalizeWin, isValidCard, CENTER, WINS, squaresToGo,
   nextGoals, AUTO_REVEAL_MS, AUTO_NEXT_MS, SPIN_MS, OLD_CATEGORY_KEYS,
+  CLASSIC_KEYS, MIN_CATS, NEEDS_PREVIOUS, normalizeCats, isCatList, pivotYear, pickOptions, pickLabel, pickRight,
 } from './disco.js';
 import { orderSongs } from './order.js';
 import { isAvatar, avatarFor, avatarOf, JOKER_EVERY, JOKER_CAP, freshStats, cleanStats, discoAwards } from './party.js';
@@ -80,6 +81,8 @@ export function normalizeSettings(s = {}) {
     goal: Math.max(MIN_GOAL, Math.min(MAX_GOAL, Math.round(Number(s.goal) || DEFAULT_GOAL))),
     ...normalizeQuizSettings(s),
     win: normalizeWin(s.win), // Discobingo: "Eerste bingo bij" 1 lijn / 2 lijnen / volle kaart (the first goal)
+    // Discobingo: the categories the spelleider ticked (disco.js catalogue order, at least MIN_CATS)
+    cats: normalizeCats(s.cats),
     // Discobingo: everybody answered -> the reveal by itself after AUTO_REVEAL_MS (default on)
     autoReveal: s.autoReveal !== false,
     // Discobingo "Automodus": the game runs by itself (the reveal as above, also when autoReveal
@@ -98,8 +101,22 @@ export const LIVE_SETTINGS = ['autoPlay', 'autoReveal'];
 export function setSettings(room, patch) {
   const live = patch && typeof patch === 'object' && Object.keys(patch).length > 0 && Object.keys(patch).every((k) => LIVE_SETTINGS.includes(k));
   if (!live && room.phase !== 'lobby' && room.phase !== 'won') throw new GameError('busy', 'Het spel is al bezig.');
+  if (patch && 'cats' in patch && normalizeCats(patch.cats, []).length < MIN_CATS) throw new GameError('cats', `Kies minstens ${MIN_CATS} categorieën.`);
   return { ...room, settings: normalizeSettings({ ...room.settings, ...patch }) };
 }
+
+/**
+ * Settings stored before the spelleider could choose the categories (a stored room, an owner's
+ * backup, a prepared room): no `cats` means the four classic categories it was made with, not
+ * today's default. Anything else comes back as it was.
+ */
+export function legacySettings(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return s;
+  return Object.hasOwn(s, 'cats') ? s : { ...s, cats: CLASSIC_KEYS.slice() };
+}
+
+/** Discobingo: the categories of a game (fixed at its start); a game stored before them has the classic four. */
+export const gameCats = (g) => (isCatList(g?.disco?.cats) ? g.disco.cats : CLASSIC_KEYS);
 
 export const findPlayer = (room, id) => room.players.find((p) => p.id === id) || null;
 
@@ -210,7 +227,7 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
   } else if (kind === 'disco') {
     const seen = new Set();
     for (const p of room.players) {
-      const card = uniqueDiscoCard(rand, seen);
+      const card = uniqueDiscoCard(rand, seen, normalizeCats(room.settings.cats));
       seen.add(discoSignature(card));
       per[p.id] = { card, marks: freshMarks(), ...freshFun() };
     }
@@ -225,9 +242,11 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
   if (kind === 'disco') {
     game.disco = {
       win: room.settings.win, // the goal that counts now; a bingo may raise it (continueGame)
+      cats: normalizeCats(room.settings.cats), // the categories of this game, fixed at the start
       stages: [], // goals already won: [{ win, winners: [ids], round }]
       ...freshBag(),
       cat: null, spunAt: null, choices: {},
+      pivot: null, prevYear: null, // Vóór of na: the year in the question; Ouder of nieuwer: the previous song's year
       times: {}, seq: 0, judged: 0, fastest: null,
       placed: {}, placeSeq: 0, // the order in which chips were laid this round (who called bingo first)
       autoAt: null, hold: false, // the automatic reveal (server time) and "Wacht nog" for this round
@@ -246,7 +265,7 @@ export function startRound(room, { now = Date.now() } = {}) {
   const pile = g.pile.slice();
   const current = pile.shift();
   const game = { ...g, pile, current, round: g.round + 1, answers: {}, results: null, prev: null, roundWinners: [], winLines: {} };
-  if (g.kind === 'disco') game.disco = spinBall(g, now);
+  if (g.kind === 'disco') game.disco = spinBall(g, now, game);
   return { ...room, phase: 'answering', game };
 }
 
@@ -255,12 +274,19 @@ export function startRound(room, { now = Date.now() } = {}) {
  * category nobody who takes part has an open square of. `spunAt` (server time) lets a phone
  * that loads later skip the animation.
  */
-function spinBall(g, now) {
-  const usable = (cat) => Object.values(g.per).some((s) => openSquares(s.card, s.marks, cat).length > 0);
-  const { cat, state } = drawCategory(g.disco, g.seed, usable);
+function spinBall(g, now, next) {
+  // the song of the round before (already revealed): Ouder of nieuwer compares with it
+  const prevYear = g.current && g.songs[g.current] ? Number(g.songs[g.current].year) : null;
+  const usable = (cat) => (prevYear != null || !NEEDS_PREVIOUS.includes(cat)) && Object.values(g.per).some((s) => openSquares(s.card, s.marks, cat).length > 0);
+  const { cat, state } = drawCategory(g.disco, g.seed, usable, gameCats(g));
+  // Vóór of na: the year in the question, from the seed and the round; never after this year
+  // (or after the newest song, with a clock that says otherwise)
+  const year = Number(next.songs[next.current]?.year);
+  const maxYear = Math.max(new Date(Number(now) || 0).getUTCFullYear() || 0, ...Object.values(g.songs).map((c) => Number(c.year) || 0));
+  const pivot = cat === 'pivot' ? pivotYear(g.seed, next.round, year, maxYear) : null;
   return {
     ...g.disco, bag: state.bag, last: state.last, fills: state.fills, drawn: state.drawn, cat, spunAt: now, choices: {}, times: {}, fastest: null,
-    placed: {}, placeSeq: 0, autoAt: null, hold: false, nextAt: null,
+    placed: {}, placeSeq: 0, autoAt: null, hold: false, nextAt: null, pivot, prevYear: cat === 'order' ? prevYear : null,
   };
 }
 
@@ -288,7 +314,7 @@ export function lateStart(room, pid, online = null) {
   let pile = g.pile;
   if (g.kind === 'disco') {
     // a fresh card with as many free stamps as the one furthest behind (centre not counted)
-    const card = uniqueDiscoCard(rand, new Set(others.map((p) => discoSignature(g.per[p.id].card))));
+    const card = uniqueDiscoCard(rand, new Set(others.map((p) => discoSignature(g.per[p.id].card))), gameCats(g));
     const behind = ref.length ? Math.min(...ref.map((p) => stampedCount(g.per[p.id].marks))) : 0;
     per[pid] = { card, marks: lateMarks(behind, rand), ...freshFun() }; // no streak, no jokers: a fresh start
   } else if (g.kind === 'bingo') {
@@ -369,14 +395,23 @@ export function normalizeAnswer(room, pid, answer) {
 
 const cleanText = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
 
-/** Discobingo: {pass: true}, or by the round's category {guess} (a year: Jaartal and Exact jaar) or {text}. */
+/**
+ * Discobingo: {pass: true}, or by the kind of the round's category {guess} (a year: Exact jaar,
+ * Jaartal ±2 / ±5), {pick} (a button of pickOptions: Decennium, Vóór of na ...) or {text}.
+ */
 function normalizeDiscoAnswer(g, a) {
   if (a.pass === true) return { pass: true };
   const cat = g.disco.cat;
-  if (cat === 'year' || cat === 'exact') {
+  const kind = categoryOf(cat)?.kind;
+  if (kind === 'year') {
     const guess = parseYearGuess(a.guess);
     if (guess == null) throw new GameError('answer', 'Vul een jaartal in (vier cijfers).');
     return { guess };
+  }
+  if (kind === 'pick') {
+    const pick = typeof a.pick === 'string' ? a.pick : '';
+    if (!(pickOptions(cat, g.disco) || []).some((o) => o.value === pick)) throw new GameError('answer', 'Kies een van de antwoorden.');
+    return { pick };
   }
   const text = cleanText(a.text);
   if (!text) throw new GameError('answer', cat === 'artist' ? 'Typ de artiest of band.' : 'Typ de titel.');
@@ -453,9 +488,10 @@ function judgeDisco(game, song, answer) {
   const cat = game.disco.cat;
   let auto;
   const r = { cat };
-  // Exact jaar: the machine decides, never a doubt (no margin at all)
-  if (cat === 'exact') { r.guess = answer.guess; auto = exactRight(answer.guess, song.year) ? 'right' : 'wrong'; }
-  else if (cat === 'year') { r.guess = answer.guess; auto = yearRight(answer.guess, song.year) ? 'right' : 'wrong'; }
+  const kind = categoryOf(cat)?.kind;
+  // a year or a button: the machine decides, never a doubt
+  if (kind === 'year') { r.guess = answer.guess; auto = yearGuessRight(cat, answer.guess, song.year) ? 'right' : 'wrong'; }
+  else if (kind === 'pick') { r.pick = answer.pick; auto = pickRight(cat, answer.pick, song, game.disco) ? 'right' : 'wrong'; }
   else {
     r.text = answer.text;
     r.typed = true;
@@ -866,13 +902,16 @@ export function discoNextEvent(room) {
 }
 
 /**
- * A room stored before "Exact jaar" replaced "Decennium" (cards, the bag or the round with a
- * 'decade'): a game in progress can not go on with the new rules, so it goes back to the lobby
- * (players, settings and the room itself stay). Anything else comes back unchanged.
+ * A room stored before "Exact jaar" replaced "Decennium" (protocol 4): a game without
+ * `disco.cats` (from before the spelleider chose the categories) whose cards, bag or round
+ * hold an OLD_CATEGORY_KEYS key ('decade', judged by other rules then) can not go on, so it goes
+ * back to the lobby (players, settings and the room itself stay). A game with `disco.cats`
+ * plays its own categories ('decade' among them is the real one again); a game without them
+ * and without an old key plays the four classic ones (gameCats). Anything else comes back unchanged.
  */
 export function migrateRoom(room) {
   const g = room?.game;
-  if (!g || g.kind !== 'disco' || !isObj(g.disco)) return room;
+  if (!g || g.kind !== 'disco' || !isObj(g.disco) || Array.isArray(g.disco.cats)) return room;
   const old = (k) => OLD_CATEGORY_KEYS.includes(k);
   const cards = [...Object.values(isObj(g.per) ? g.per : {}), ...Object.values(isObj(g.prev) ? g.prev : {})];
   const stale = old(g.disco.cat) || old(g.disco.last) || (Array.isArray(g.disco.bag) && g.disco.bag.some(old))
@@ -1046,8 +1085,9 @@ export function describeAnswer(game, pid, answer, { forOwner = true } = {}) {
   if (answer.pass) return 'gepast';
   if (game.kind === 'quiz') return answer.choice != null ? `${LETTERS[answer.choice]}: ${game.quiz?.q?.options?.[answer.choice] ?? '?'}` : 'geen antwoord';
   if (game.kind === 'disco') {
-    if (answer.guess != null) return `${game.disco?.cat === 'exact' ? 'Exact jaar' : 'Jaartal'}: ${answer.guess}`;
     const cat = categoryOf(game.disco?.cat);
+    if (answer.guess != null) return `${cat ? cat.short : 'Jaartal'}: ${answer.guess}`;
+    if (answer.pick != null) return `${cat ? cat.short : 'Antwoord'}: ${pickLabel(game.disco?.cat, answer.pick, game.disco) || answer.pick}`;
     return answer.text != null ? `${cat ? cat.short : 'Antwoord'}: “${answer.text}”` : '?';
   }
   if (game.kind === 'bingo') {
@@ -1072,10 +1112,18 @@ function isValidDisco(r, g) {
   const d = g.disco;
   if (!isObj(d) || !WINS.includes(d.win)) return false;
   if (d.stages != null && !(Array.isArray(d.stages) && d.stages.every((x) => isObj(x) && WINS.includes(x.win) && Array.isArray(x.winners)))) return false;
-  if (!Array.isArray(d.bag) || !d.bag.every((k) => CATEGORY_KEYS.includes(k))) return false;
-  if ((r.phase === 'answering' || r.phase === 'revealed') && !CATEGORY_KEYS.includes(d.cat)) return false;
+  // the game's categories: a normalised list, or none (a game from before them: the classic four)
+  if (d.cats != null && !isCatList(d.cats)) return false;
+  const cats = gameCats(g);
+  if (!Array.isArray(d.bag) || !d.bag.every((k) => cats.includes(k))) return false;
+  if (r.phase === 'answering' || r.phase === 'revealed') {
+    if (!cats.includes(d.cat)) return false;
+    // the round's question needs its year: Vóór of na the pivot, Ouder of nieuwer the previous song's
+    if (d.cat === 'pivot' && !Number.isInteger(d.pivot)) return false;
+    if (d.cat === 'order' && !Number.isInteger(d.prevYear)) return false;
+  }
   const ids = new Set(r.players.map((p) => p.id));
-  const card = (s) => isObj(s) && isValidCard(s.card) && Array.isArray(s.marks) && s.marks.length === CELLS && s.marks[CENTER] != null
+  const card = (s) => isObj(s) && isValidCard(s.card, cats) && Array.isArray(s.marks) && s.marks.length === CELLS && s.marks[CENTER] != null
     && s.marks.every((m) => m === null || m === FREE || (typeof m === 'string' && Object.hasOwn(g.songs, m)));
   const ofPlayers = (o) => isObj(o) && Object.keys(o).every((id) => ids.has(id));
   if (!ofPlayers(g.per) || !Object.values(g.per).every(card)) return false;
