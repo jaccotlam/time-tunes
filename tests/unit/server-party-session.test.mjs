@@ -54,7 +54,7 @@ after(async () => { await srv?.close(); });
 test('sessies: plaatje kiezen, reageren, reacties bij spelleider en groot scherm, joker-vlag op het lijntje', async () => {
   storage.set(S.SERVER_OVERRIDE_KEY, JSON.stringify(base));
   storage.set(S.AVATAR_KEY, JSON.stringify('🐼')); // the spelleider's own pick on this device
-  storage.set('timetunesr.multiSettings.v1', JSON.stringify({ game: 'disco' }));
+  storage.set('timetunesr.multiSettings.v1', JSON.stringify({ game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }));
   const host = S.createServerHostSession();
   const done = [host];
   try {

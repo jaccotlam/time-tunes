@@ -255,7 +255,7 @@ test('account-gegevens: alleen opslaan met de nieuwste versie (rev); anders conf
 });
 
 async function prepare(call, token, extra = {}) {
-  const r = await call('POST', '/account/rooms', { name: 'Feest zaterdag', settings: { game: 'disco', win: 'line2' }, music: 'p1', play: 'preview', hostPlays: true, hostName: 'Ilse', ...extra }, { token });
+  const r = await call('POST', '/account/rooms', { name: 'Feest zaterdag', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], win: 'line2' }, music: 'p1', play: 'preview', hostPlays: true, hostName: 'Ilse', ...extra }, { token });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return r.body.room;
 }

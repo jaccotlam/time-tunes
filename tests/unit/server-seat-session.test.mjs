@@ -51,7 +51,7 @@ before(async () => {
 after(async () => { await srv?.close(); });
 
 async function discoRoom() {
-  const { code, token } = await (await fetch(`${base}/rooms`, { method: 'POST', body: JSON.stringify({ v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco' } }) })).json();
+  const { code, token } = await (await fetch(`${base}/rooms`, { method: 'POST', body: JSON.stringify({ v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } }) })).json();
   const host = member(base, code);
   await host.send({ t: 'hello', v: V, code, id: 'owner01', token });
   const other = member(base, code);
@@ -159,7 +159,7 @@ test('stoel: checkSeat vraagt de server naar dit id + token: een vreemde kamer m
   // the room goes, a stranger's new room gets the same code
   srv.core.rooms.get(code).shutdown('closed', 'dicht');
   const stranger = new RoomHub(code, {});
-  stranger.create({ ownerId: 'strange1', name: 'Vreemd', settings: { game: 'disco' } });
+  stranger.create({ ownerId: 'strange1', name: 'Vreemd', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   srv.core.rooms.set(code, stranger);
   assert.equal(await checkSeat(), null, 'geen "Terug naar kamer" naar een vreemde kamer');
   assert.equal(storedSeat(), null);

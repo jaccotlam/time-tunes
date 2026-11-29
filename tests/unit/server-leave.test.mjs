@@ -71,7 +71,7 @@ const onlineIn = (p, id) => p.view().players.find((x) => x.id === id)?.online;
 
 test('verlaten in de lobby: van de lijst, mag later weer meedoen', async () => {
   const { core } = setup();
-  const { code, host, scr, players: [a], tokens, hub } = await room(core, { game: 'disco' }, { start: false });
+  const { code, host, scr, players: [a], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, { start: false });
   a.send({ t: 'leave' });
   await settle();
   assert.equal(a.closed, 1000);
@@ -87,7 +87,7 @@ test('verlaten in de lobby: van de lijst, mag later weer meedoen', async () => {
 
 test('Discobingo: weg tijdens het antwoorden, het spel gaat door, terug na een paar rondes op dezelfde plek', async () => {
   const { core } = setup();
-  const { code, host, scr, players: [a, b, c], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, scr, players: [a, b, c], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   const cardC = hub.state.room.game.per.playerC1.card.slice();
   c.send({ t: 'leave' });
   await settle();
@@ -138,7 +138,7 @@ test('Discobingo: weg tijdens het antwoorden, het spel gaat door, terug na een p
 
 test('Discobingo: weg na de onthulling met een goed antwoord (vakje nog niet gekozen): automatisch geplaatst, resultaat blijft', async () => {
   const { core } = setup();
-  const { code, host, players: [a, b, c], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, players: [a, b, c], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   const song = host.last('state').lead.song;
   c.send({ t: 'answer', round: 1, answer: rightAnswer(c.view(), song) });
   a.send({ t: 'answer', round: 1, answer: wrongAnswer(a.view()) });
@@ -164,7 +164,7 @@ test('Discobingo: weg na de onthulling met een goed antwoord (vakje nog niet gek
 
 test('Discobingo: twijfel van iemand die weg is = één tik Goed/Fout van de spelleider, daarna niets meer', async () => {
   const { core } = setup();
-  const { host, players: [, , c], hub } = await room(core, { game: 'disco' });
+  const { host, players: [, , c], hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   // find a typed round
   for (let round = 1; round < 12; round++) {
     const v = c.view();
@@ -200,7 +200,7 @@ test('Discobingo: twijfel van iemand die weg is = één tik Goed/Fout van de spe
 
 test('Discobingo: weg op het winnaarsscherm; volgende spel krijgt ook hij een kaart; terug in het nieuwe spel', async () => {
   const { core } = setup();
-  const { code, host, players: [a, , c], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, players: [a, , c], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   // play until somebody wins (Anouk always right, stamps the best square automatically)
   for (let round = 1; round < 40 && host.view().phase !== 'won'; round++) {
     a.send({ t: 'answer', round, answer: rightAnswer(a.view(), host.last('state').lead.song) });
@@ -233,7 +233,7 @@ test('Discobingo: weg op het winnaarsscherm; volgende spel krijgt ook hij een ka
 
 test('verwijderd blijft verwijderd, ook als hij weg was; de spelleider kan een afwezige verwijderen', async () => {
   const { core } = setup();
-  const { code, host, scr, players: [, , c], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, scr, players: [, , c], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   c.send({ t: 'leave' });
   await settle();
   host.send({ t: 'remove', pid: 'playerC1' });
@@ -247,7 +247,7 @@ test('verwijderd blijft verwijderd, ook als hij weg was; de spelleider kan een a
 
 test('spelleider (een speler die de leiding nam) verlaat tijdens het spel: leiding terug naar de eigenaar, plek blijft', async () => {
   const { core, advance } = setup();
-  const { code, host, players: [a], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, players: [a], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   host.conn.closed();
   advance(31000);
   a.send({ t: 'lead' });
@@ -305,7 +305,7 @@ test('Bingo en Tijdlijn: verlaten tijdens het spel houdt kaart en tijdlijn', asy
 
 test('een gesloten tab en een weggevallen verbinding: ook plek houden en terugkomen (zoals al zo was)', async () => {
   const { core, advance } = setup();
-  const { code, host, players: [a, b], tokens, hub } = await room(core, { game: 'disco' });
+  const { code, host, players: [a, b], tokens, hub } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   const seatA = seatOf(hub, 'playerA1');
   a.conn.closed(); // tab closed
   advance(30000);

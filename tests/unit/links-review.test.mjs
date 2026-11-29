@@ -30,7 +30,7 @@ function connect(core, code) {
 function setup() {
   let t = 5_000_000;
   const core = createRoomServer({ now: () => t });
-  const { code, token } = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', music: 'mix' } }).body;
+  const { code, token } = http(core, 'POST', '/rooms', { v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'], music: 'mix' } }).body;
   const host = connect(core, code);
   host.send({ t: 'hello', v: V, code, id: 'owner01', token, cid: L1, links: [{ id: L1, name: 'familie' }, { id: L2, name: '' }], play: 'spotify' });
   return { core, code, token, host, hub: core.rooms.get(code), advance: (ms) => { t += ms; } };

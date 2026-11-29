@@ -68,7 +68,7 @@ async function room(core, settings, { start = true, screenFirst = true } = {}) {
 
 test('scherm: hallo zonder id, welkom, publieke weergave, meta.screens; weg = één minder', async () => {
   const { core } = setup();
-  const { code, host, scr, players: [a] } = await room(core, { game: 'disco' }, { start: false });
+  const { code, host, scr, players: [a] } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, { start: false });
   const w = scr.last('welcome');
   assert.deepEqual(w, { t: 'welcome', v: V, code, screen: true }, 'geen id, geen token');
   const st = scr.last('state');
@@ -156,7 +156,7 @@ test('scherm: geen speler: spelerslijst, iedereen-geantwoord, instappen, overnem
 
 test('scherm: kan geen spelberichten sturen (nette weigering, verbinding blijft, kamer ongewijzigd)', async () => {
   const { core } = setup();
-  const { code, scr, players: [a] } = await room(core, { game: 'disco' });
+  const { code, scr, players: [a] } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   const hub = core.rooms.get(code);
   const before = JSON.stringify(hub.state);
   const msgs = [
@@ -219,7 +219,7 @@ test(`scherm: hoogstens ${MAX_SCREENS_PER_ROOM} per kamer: een nieuw scherm neem
 
 test('scherm: sid: een stil weggevallen tv neemt bij terugkomst zijn eigen plek terug; herhaalde hallo stuurt niets naar anderen', async () => {
   const { core, advance } = setup();
-  const { code, host, players: [a] } = await room(core, { game: 'disco' }, { start: false, screenFirst: false });
+  const { code, host, players: [a] } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, { start: false, screenFirst: false });
   const hub = core.rooms.get(code);
   // four displays (tabs t0..t3) drop silently: no close, their slots stay until STALE_MS
   const tabs = ['tabZero000', 'tabOne0000', 'tabTwo0000', 'tabThree00'];
@@ -252,7 +252,7 @@ test('scherm: sid: een stil weggevallen tv neemt bij terugkomst zijn eigen plek 
 
 test('scherm: kapotte en vreemde hallo\'s', async () => {
   const { core } = setup();
-  const { code, host } = await room(core, { game: 'disco' }, { start: false, screenFirst: false });
+  const { code, host } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, { start: false, screenFirst: false });
   const hub = core.rooms.get(code);
   const members = () => Object.keys(hub.state.members).sort();
   const m0 = members();
@@ -361,7 +361,7 @@ const secretOf = (i, round) => `Geheimtekst${'ABC'[i]}${round}x`;
 
 test('scherm: niet spieken bij Discobingo (categorie, draai, voortgang, wie geantwoord heeft; na onthullen alles)', async () => {
   let typedRounds = 0;
-  const { scr } = await noPeeking({ game: 'disco' }, {
+  const { scr } = await noPeeking({ game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, {
     rounds: 10,
     answer: (i, view, song, round) => {
       const d = view.game.disco;
@@ -445,7 +445,7 @@ test('scherm: Quiz-weergave tijdens een vraag: klok, aantallen; na de onthulling
 });
 
 test('scherm: een kamer opgeslagen door de vorige versie laadt; het scherm komt erbij', async () => {
-  let room = G.createRoom({ code: 'KMRT', settings: { game: 'disco' } });
+  let room = G.createRoom({ code: 'KMRT', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   room = G.addPlayer(room, { id: 'playerA1', name: 'Anouk' });
   room = G.startGame(room, { cards, seed: 3 });
   const stored = { v: 1, code: 'KMRT', createdAt: 1, lastActive: 1, claimed: true, ownerId: 'owner01', ownerName: 'Ilse', leaderId: 'owner01', leaderAwaySince: 1, members: { owner01: { th: 'a'.repeat(64) }, playerA1: { th: 'b'.repeat(64) } }, room, mix: {} };
@@ -466,7 +466,7 @@ test('scherm: een kamer opgeslagen door de vorige versie laadt; het scherm komt 
 
 test('scherm: opnieuw verbinden (net weg, ververst) en een herstarte Node-server: het scherm komt terug', async () => {
   const { core } = setup();
-  const { code, token, host, scr } = await room(core, { game: 'disco' });
+  const { code, token, host, scr } = await room(core, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] });
   scr.conn.closed();
   const back = screen(core, code);
   await flush();
@@ -493,7 +493,7 @@ test('scherm: Cloudflare-hibernation: de verbinding is na het wakker worden nog 
   let t = 1000;
   const deps = { send: (id, text) => sent.push([id, text]), attach: (id, rec) => { attached[id] = rec; }, now: () => t };
   const hub = new RoomHub('HBRN', deps);
-  const { token } = hub.create({ ownerId: 'owner01', name: 'Ilse', settings: { game: 'disco' } });
+  const { token } = hub.create({ ownerId: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   hub.open('o1');
   hub.message('o1', JSON.stringify({ t: 'hello', v: V, code: 'HBRN', id: 'owner01', token }));
   hub.open('d1');

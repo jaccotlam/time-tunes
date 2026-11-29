@@ -60,7 +60,7 @@ before(async () => {
 after(async () => { await srv?.close(); });
 
 async function newRoom() {
-  const r = await fetch(`${base}/rooms`, { method: 'POST', body: JSON.stringify({ v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco' } }) });
+  const r = await fetch(`${base}/rooms`, { method: 'POST', body: JSON.stringify({ v: V, id: 'owner01', name: 'Ilse', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } }) });
   const { code, token } = await r.json();
   const host = member(base, code);
   await host.send({ t: 'hello', v: V, code, id: 'owner01', token });

@@ -37,7 +37,7 @@ function checkOwnerStates(msgs, songOfRound, label) {
   }
 }
 
-for (const settings of [{ game: 'bingo', size: 3 }, { game: 'timeline', goal: 10 }, { game: 'disco' }, { game: 'quiz', questions: 6, think: 20 }]) {
+for (const settings of [{ game: 'bingo', size: 3 }, { game: 'timeline', goal: 10 }, { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] }, { game: 'quiz', questions: 6, think: 20 }]) {
   test(`muziektelefoon (${settings.game}): na een nieuwe hallo midden in een ronde en na volgende draagt de EERSTE toestand van de ronde het juiste nummer`, async () => {
     const { hub, sent, token, say } = hubWith(settings);
     await flush();

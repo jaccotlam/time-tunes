@@ -81,7 +81,7 @@ test('squaresToGo = brute force, en 0 precies bij het doel (willekeurige kaarten
 const YEARS = Array.from({ length: 60 }, (_, i) => 1961 + i).filter((y) => y % 10 !== 0 && y % 10 !== 9);
 const cards = YEARS.slice(0, 30).map((year, i) => ({ id: `c${i + 1}`, year, title: `Titel ${i + 1}`, artist: `Artiest ${i + 1}` }));
 function discoRoom() {
-  let room = G.createRoom({ code: 'TEST', settings: { game: 'disco' } });
+  let room = G.createRoom({ code: 'TEST', settings: { game: 'disco', cats: ['exact', 'artist', 'year', 'title'] } });
   for (const [id, name] of [['pA', 'Anouk'], ['pB', 'Bram'], ['pC', 'Cas']]) room = G.addPlayer(room, { id, name });
   return G.startGame(room, { cards, seed: 9, now: 1 });
 }
