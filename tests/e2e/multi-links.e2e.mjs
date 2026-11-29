@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { launch, startServer, assert, OUT, ROOT } from './helpers.mjs';
 import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
+import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
 
 /** The app and room server as they were just before the links (v3-11 without Deezer). */
 const OLD_REF = '588f0c3';
@@ -179,6 +180,18 @@ const counts = (page) => page.evaluate(() => {
 const linkUse = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="mix-link-count"]')].map((e) => Number(e.dataset.n)));
 
 /** An earlier version from git (`what`: 'app' or 'server'), unpacked in a temporary folder. Null when git can not give it. */
+/**
+ * The server protocol version of OLD_REF. The links were an addition within version 5; once the
+ * protocol moved on (version 6: the Discobingo categories) the old app and the old server can
+ * only be shown the clear "other version" refusal, which is what the checks below then test.
+ */
+function oldProtocol() {
+  try {
+    const src = execSync(`git show ${OLD_REF}:app/js/multi/server-protocol.js`, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+    return Number(/SERVER_PROTOCOL_VERSION = (\d+)/.exec(src)?.[1]) || null;
+  } catch { return null; }
+}
+
 function oldTree(what) {
   const dir = mkdtempSync(join(tmpdir(), `tt-old-${what}-`));
   try {
@@ -342,6 +355,14 @@ export default async function main() {
       const oldBase = `http://127.0.0.1:${port}/`;
       const eva = await linkPhone(browser, rooms, oldBase, ACCOUNTS.eva);
       pages.push(eva.page);
+      if (oldProtocol() !== SERVER_PROTOCOL_VERSION) {
+        // the protocol moved on since the links: the old app gets the clear "ververs de pagina"
+        await eva.page.goto(`${oldBase}#/kamer/${code}`);
+        await eva.page.getByTestId('join-name').fill('Eva');
+        await eva.page.getByTestId('join-submit').click();
+        await eva.page.locator('[data-testid="room-error"][data-code="version"]').waitFor({ timeout: 20000 });
+        assert(/Ververs de pagina/.test(await eva.page.getByTestId('room-error').textContent()), `an app of protocol ${oldProtocol()} in a room of protocol ${SERVER_PROTOCOL_VERSION}: "ververs de pagina" instead of a game it does not know`);
+      } else {
       answerers.push(eva.page);
       await joinRoom(eva.page, oldBase, code, 'Eva', { via: 'link' });
       await eva.page.getByTestId('mix-share').waitFor();
@@ -352,6 +373,7 @@ export default async function main() {
       assert(eva.sp.authorize[0].clientId === L1, 'it logs in with meta.spotifyClientId (= link 1) and shares its favourites');
       await H.waitForFunction(() => document.querySelector('[data-testid="mix-counts"]')?.dataset.contributors === '3', null, { timeout: 15000 });
       assert(true, 'the room counts the old app\'s songs too');
+      }
     }
 
     // ---------- Discobingo from the mix: songs of both come up ----------
@@ -453,6 +475,12 @@ export default async function main() {
       const sproc = await run({ env: { ...process.env, PORT: String(sport), HOST: '127.0.0.1' } }, [join(oldServer, 'server/node.mjs')], 'luistert op poort');
       cleanup.push(() => sproc.kill());
       const oldRooms = { kind: 'server', url: `http://127.0.0.1:${sport}` };
+      if (oldProtocol() !== SERVER_PROTOCOL_VERSION) {
+        // the protocol moved on: the old server refuses a new room from this app with 'version'
+        const res = await fetch(`${oldRooms.url}/rooms`, { method: 'POST', headers: { 'content-type': 'application/json', origin: base.replace(/\/$/, '') }, body: JSON.stringify({ v: SERVER_PROTOCOL_VERSION, id: 'owner0001', name: 'Ilse', settings: {} }) });
+        const body = await res.json().catch(() => ({}));
+        assert(res.status >= 400 && body.error === 'version', `an old server (protocol ${oldProtocol()}) refuses this app (protocol ${SERVER_PROTOCOL_VERSION}) with "version" (${res.status} ${JSON.stringify(body)})`);
+      } else {
       const host3 = await linkPhone(browser, oldRooms, base, ACCOUNTS.ilse, { own: L1, login: L1, desk: true });
       await host3.page.addInitScript(([l]) => { try { if (!localStorage.getItem('timetunesr.spotify.links.v1')) localStorage.setItem('timetunesr.spotify.links.v1', JSON.stringify(l)); } catch { /* ignore */ } }, [[{ id: L1, name: 'familie' }, { id: L2, name: 'vrienden' }]]);
       pages.push(host3.page);
@@ -472,6 +500,7 @@ export default async function main() {
       assert(!sent.includes('links') && !sent.includes('link'), `nothing new is sent to an old server (${[...new Set(sent)].join(', ')})`);
       const errs = await dirk.page.evaluate(() => (window.__ttRoom?.session?.received || []).filter((m) => m.t === 'error').map((m) => m.code));
       assert(!errs.length, `no errors from the old server (${errs.join(', ')})`);
+      }
     }
 
     assert(pages.every((p) => !p.errors.length), `no page errors (${pages.flatMap((p) => p.errors).join('; ')})`);
