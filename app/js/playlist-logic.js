@@ -7,12 +7,28 @@
 // - self-contained card codes for printed QR codes (#/c/~<code>)
 // - compact share links (#/pl/<payload>), split into parts for QR codes
 // - storage format (versioned) and the playlist -> deck conversion
+// - which cards can be played with which music source (playable)
+//
+// A stored track comes from Apple Music (`itunesId`, the 30-second fragments and the printed
+// QR codes) and/or Spotify (`spotifyId`, whole songs). `isrc` identifies the recording itself
+// and finds the song on Spotify when there is no `spotifyId` (else title + artist do). Preview
+// addresses and store links are NOT stored: a preview is looked up fresh at play time (Apple's
+// links expire) and a store link follows from the id. That keeps a 2000-song list near 400 kB
+// in localStorage.
+//
+// Data migration (v3-11 removed the Deezer catalogue): lists stored by v3-10 may hold songs
+// imported from Deezer (`deezerId`, often with isrc, title, artist, year) and a playlist
+// `source` of kind 'deezer'. Such a song is kept (see cleanTrack), plays through Spotify (ISRC,
+// else title + artist) and gets a fragment from the Apple Music match in the background; its
+// `deezerId` is carried along unused, only so an app of v3-10 that reads the same account does
+// not drop the song. A 'deezer' source is read as no source: an ordinary saved list.
 import { scoreTrack, titleScore, artistScore, versionPenalty, fold } from './spotify-match.js';
 
 export const STORE_VERSION = 1;
 export const BUILTIN_ID = 'builtin';
 export const BUILTIN_NAME = 'TimeTunesr-deck';
-export const MAX_TRACKS = 500;
+/** Most songs in one playlist (Spotify import, paste, backups, the account, a room's deck). */
+export const MAX_TRACKS = 2000;
 export const NAME_MAX = 40;
 export const YEAR_MIN = 1900;
 export const YEAR_MAX = 2099;
@@ -39,6 +55,84 @@ export function readiness(count) {
 
 const thisYear = () => new Date().getFullYear();
 export const validYear = (y) => Number.isInteger(y) && y >= YEAR_MIN && y <= Math.max(YEAR_MAX, thisYear() + 1);
+
+/** Music sources a phone can play with: 30-second fragments, or whole songs through Spotify. */
+export const SOURCES = ['preview', 'spotify'];
+
+const posInt = (v) => (typeof v === 'number' || (typeof v === 'string' && /^\d{1,16}$/.test(v))) && Number.isSafeInteger(Number(v)) && Number(v) > 0;
+const hasText = (v) => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * THE answer to "can this card / track be played with this music source?" (counters,
+ * readiness checks before a game, the deck builder, the room's deck, the group mix).
+ * Every card needs a year (it has to be placed). Then:
+ * - 'preview' (fragments): an Apple Music id (the player looks the 30-second preview up
+ *   fresh), or a stored previewUrl (built-in deck, group mix);
+ * - 'spotify': any song: a Spotify id, an ISRC or a title plus artist to search for (and when
+ *   Spotify finds nothing the player falls back to the fragment).
+ */
+export function playable(t, source = 'preview') {
+  if (!t || typeof t !== 'object' || !validYear(Number(t.year))) return false;
+  const fragment = posInt(t.itunesId) || (typeof t.previewUrl === 'string' && /^https:\/\//.test(t.previewUrl));
+  if (source !== 'spotify') return fragment;
+  return fragment || isSpId(t.spotifyId) || isIsrc(t.isrc) || (hasText(t.title) && hasText(t.artist));
+}
+
+/**
+ * Is the year of this track still waiting for the background check (enrich.js)? Catalogue years
+ * (Spotify's album, Apple Music) are often a re-release, and the game asks for the year (±2 / exact).
+ * False when the player fixed it (yearFixed), the check is done (yearChecked), the year is
+ * trusted (yearSure on a valid year), or there is nothing to check with (no ISRC, no title +
+ * artist). Pure: only the stored fields. THE definition; enrich.js uses the same truth table
+ * (tests/unit/deck-rule.test.mjs pins both).
+ */
+export function yearPending(t) {
+  if (!t || typeof t !== 'object') return false;
+  if (t.yearFixed === true || t.yearChecked === true) return false;
+  if (t.yearSure === true && validYear(Number(t.year))) return false;
+  return !!(isIsrc(t.isrc) || (hasText(t.title) && hasText(t.artist)));
+}
+
+/**
+ * THE deck rule for a playlist: which of its tracks a game plays with this source.
+ * All playable tracks, except: while the year check of some is pending and at least FUN_MIN
+ * others are ready, the pending ones are held back. `playNow` on the playlist ("Speel nu
+ * toch") plays them all. Returns { tracks, held } (held: playable tracks left out for now).
+ */
+export function deckTracks(p, source = 'spotify') {
+  const all = (p?.tracks || []).filter((t) => playable(t, source));
+  if (p?.playNow === true) return { tracks: all, held: [] };
+  const ready = all.filter((t) => !yearPending(t));
+  if (ready.length >= FUN_MIN && ready.length < all.length) return { tracks: ready, held: all.filter((t) => yearPending(t)) };
+  return { tracks: all, held: [] };
+}
+
+/** First guess per checked year, until a few were measured (MusicBrainz: 1.1 s per request, up to two per song). */
+export const ETA_FIRST_GUESS_MS = 2200;
+/** No new checked song for this long: say it is slow instead of counting down. */
+export const ETA_STALL_MS = 10000;
+
+/**
+ * An honest estimate while years are checked, from the rate observed so far:
+ * done = songs checked since startedAt, left = songs still to go, lastAt = when the last one
+ * came in (startedAt when none yet). The first `warmup` songs blend in the first guess.
+ * Returns { sec, stalled }: stalled when nothing came in for ETA_STALL_MS (then sec is not
+ * meant to be shown). Pure (pass `now`), used by the playlist sheet and the guests' phones.
+ */
+export function rateEta({ done = 0, left = 0, startedAt = 0, lastAt = startedAt, now = Date.now(), firstGuessMs = ETA_FIRST_GUESS_MS, warmup = 3, stallMs = ETA_STALL_MS } = {}) {
+  const l = Math.max(0, Number(left) || 0);
+  if (!l) return { sec: 0, stalled: false };
+  const d = Math.max(0, Number(done) || 0);
+  const last = Math.max(startedAt, Number(lastAt) || startedAt);
+  const stalled = now - last >= stallMs;
+  const took = d > 0 ? Math.max(0, last - startedAt) : 0;
+  const perMs = d >= warmup ? took / d : (took + (warmup - d) * firstGuessMs) / warmup;
+  const ms = Math.max(0, l * perMs - Math.max(0, now - last));
+  return { sec: Math.ceil(ms / 1000), stalled };
+}
+
+/** How many tracks of a playlist (or any list of cards) can be played with this source. */
+export const playableTotal = (tracks, source = 'preview') => (tracks || []).reduce((n, t) => n + (playable(t, source) ? 1 : 0), 0);
 
 /* ---------- pasted lines ---------- */
 
@@ -346,15 +440,60 @@ export function spotifyYear(date) {
 /* ---------- storage ---------- */
 
 const str = (v, max = 200) => (typeof v === 'string' ? v : v == null ? '' : String(v)).slice(0, max);
-const isSpId = (id) => typeof id === 'string' && /^[0-9A-Za-z]{22}$/.test(id);
-const httpUrl = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
+function isSpId(id) { return typeof id === 'string' && /^[0-9A-Za-z]{22}$/.test(id); }
+
+/** An ISRC: 2 letters (country), 3 letters/digits (registrant), 7 digits (year + number). */
+export const ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
+function isIsrc(v) { return typeof v === 'string' && ISRC_RE.test(v); }
+/** An ISRC from any catalogue ("usrc17607839", "US-RC1-76-07839") in its plain form, or null. */
+export function cleanIsrc(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().toUpperCase().replace(/[\s-]/g, '');
+  return ISRC_RE.test(s) ? s : null;
+}
+
+/** Store links follow from the ids (so they are never stored). */
+export const appleMusicUrl = (itunesId) => (posInt(itunesId) ? `https://music.apple.com/nl/song/${Number(itunesId)}` : null);
+
+export const SOURCE_NAME_MAX = 100;
+/**
+ * Where a playlist came from: { kind: 'spotify', id, name } (id: the Spotify playlist id of 22
+ * characters). Null when invalid, and for the 'deezer' source that v3-10 stored (see
+ * legacySource): such a list is read as an ordinary saved list.
+ */
+export function cleanSource(src) {
+  if (!src || typeof src !== 'object' || Array.isArray(src) || src.kind !== 'spotify') return null;
+  if (!isSpId(src.id)) return null;
+  const name = String(src.name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, SOURCE_NAME_MAX);
+  return { kind: 'spotify', id: src.id, name };
+}
+
+/**
+ * The source a playlist imported from Deezer carries in data of v3-10: { kind: 'deezer', id
+ * (a playlist number), name }. Not a source any more (cleanSource drops it), but valid stored
+ * data: the account server accepts a save that still has it (an app of v3-10).
+ */
+export function legacySource(src) {
+  if (!src || typeof src !== 'object' || Array.isArray(src) || src.kind !== 'deezer') return false;
+  const id = typeof src.id === 'number' ? String(src.id) : src.id;
+  return typeof id === 'string' && /^\d{1,16}$/.test(id) && posInt(id) && (src.name == null || typeof src.name === 'string');
+}
 
 export function cleanName(name, fallback = 'Mijn playlist') {
   const s = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
   return s || fallback;
 }
 
-/** One stored track, sanitised. Returns null when it cannot be played anywhere. */
+/**
+ * One stored track, sanitised. Kept when it has an Apple Music or Spotify id, or enough to find
+ * it again (an ISRC, or title + artist: Spotify searches it, the Apple Music match may add a
+ * fragment); else null. Format: { n, itunesId, title, artist, album, year, yearSure,
+ * spotifyId?, isrc?, yearFixed?, yearChecked?, match?, deezerId? }. `deezerId` is no source any
+ * more: it is only carried along for an app of v3-10 (see the top of this file). `yearFixed`: the player typed
+ * this year (background work never changes it). `yearChecked`: the background year check
+ * (enrich.js) has finished for this track (only ever true). Old data with previewUrl / trackViewUrl loads; those two
+ * are dropped (looked up fresh / derived, see the top of this file).
+ */
 export function cleanTrack(t) {
   if (!t || typeof t !== 'object') return null;
   const itunesId = Number(t.itunesId ?? t.trackId);
@@ -366,12 +505,15 @@ export function cleanTrack(t) {
     album: str(t.album ?? t.collectionName),
     year: validYear(Number(t.year)) ? Number(t.year) : null,
     yearSure: t.yearSure !== false,
-    previewUrl: httpUrl(t.previewUrl),
-    trackViewUrl: httpUrl(t.trackViewUrl),
   };
   if (isSpId(t.spotifyId)) out.spotifyId = t.spotifyId;
+  if (posInt(t.deezerId)) out.deezerId = Number(t.deezerId);
+  const isrc = cleanIsrc(t.isrc);
+  if (isrc) out.isrc = isrc;
+  if (t.yearFixed === true && out.year != null) { out.yearFixed = true; out.yearSure = true; }
+  if (t.yearChecked === true) out.yearChecked = true;
   if (['pending', 'none'].includes(t.match)) out.match = t.match;
-  if (!out.itunesId && !out.spotifyId) return null;
+  if (!out.itunesId && !out.spotifyId && !out.isrc && !(hasText(out.title) && hasText(out.artist))) return null;
   return out;
 }
 
@@ -402,6 +544,9 @@ export function cleanPlaylist(p, i = 0) {
   if (typeof p.shareId === 'string' && /^[0-9a-z]{4,12}$/.test(p.shareId)) out.shareId = p.shareId;
   if (Array.isArray(p.partsSeen)) out.partsSeen = p.partsSeen.filter((n) => Number.isInteger(n) && n > 0).slice(0, 100);
   if (Number.isInteger(p.partsTotal) && p.partsTotal > 0) out.partsTotal = p.partsTotal;
+  if (p.playNow === true) out.playNow = true; // "Speel nu toch": also the songs whose year is not checked yet
+  const source = cleanSource(p.source);
+  if (source) out.source = source;
   return out;
 }
 
@@ -435,17 +580,20 @@ export const padN = (n) => String(n).padStart(3, '0');
 /**
  * A playlist as a deck, in the same format as data/deck.json:
  * { id, name, kind, cards, byId } with cards { id, title, artist, year, itunesId,
- * previewUrl, trackViewUrl, spotifyId?, code? }. Songs without a year are left out.
+ * previewUrl (null: looked up at play time), trackViewUrl (derived), spotifyId?, isrc?,
+ * code? }. Which songs: deckTracks(p, source) (without a year: never; with a year
+ * still being checked: see there). Default source 'spotify': every playable song (print).
  */
-export function playlistDeck(p) {
-  const cards = (p?.tracks || [])
-    .filter((t) => validYear(t.year))
+export function playlistDeck(p, source = 'spotify') {
+  // the deck rule (deckTracks): playable with `source`, unchecked years held back while enough are ready
+  const cards = deckTracks(p, source).tracks
     .map((t) => {
       const c = {
         id: padN(t.n), title: t.title, artist: t.artist, year: t.year,
-        itunesId: t.itunesId || null, previewUrl: t.previewUrl || null, trackViewUrl: t.trackViewUrl || null,
+        itunesId: t.itunesId || null, previewUrl: null, trackViewUrl: appleMusicUrl(t.itunesId),
       };
       if (t.spotifyId) c.spotifyId = t.spotifyId;
+      if (t.isrc) c.isrc = t.isrc;
       if (t.itunesId) c.code = encodeCardCode(t.itunesId, t.year);
       return c;
     });
@@ -456,13 +604,15 @@ export function playlistDeck(p) {
   };
 }
 
-/** Backup file content for one playlist. */
+/** Backup file content for one playlist (a v3-10 deezerId goes along, see the top of this file). */
 export function exportPlaylist(p) {
   return {
     app: 'TimeTunesr', type: 'playlist', v: STORE_VERSION, exported: new Date().toISOString(),
     name: p.name,
-    tracks: p.tracks.map(({ n, itunesId, spotifyId, title, artist, album, year, yearSure }) => ({
-      n, itunesId, ...(spotifyId ? { spotifyId } : {}), title, artist, album, year, yearSure,
+    ...(p.source ? { source: p.source } : {}),
+    tracks: p.tracks.map(({ n, itunesId, spotifyId, deezerId, isrc, yearFixed, yearChecked, title, artist, album, year, yearSure }) => ({
+      n, itunesId, ...(spotifyId ? { spotifyId } : {}), ...(deezerId ? { deezerId } : {}), ...(isrc ? { isrc } : {}),
+      title, artist, album, year, yearSure, ...(yearFixed ? { yearFixed } : {}), ...(yearChecked ? { yearChecked } : {}),
     })),
   };
 }

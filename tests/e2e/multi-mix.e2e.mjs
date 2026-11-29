@@ -10,14 +10,13 @@
 // the PeerJS route (only works with the server).
 import { launch, startServer, assert, OUT } from './helpers.mjs';
 import { join } from 'node:path';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { checkSquare } from '../../app/js/bingo.js';
 
 /** Whole-page screenshot (new screens are reviewed in full, at 390 px). */
 async function shot(page, name) {
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true, animations: 'disabled' });
 }
 
 export const CLIENT_ID = '0123456789abcdef0123456789abcdef';
@@ -110,7 +109,6 @@ export async function mixPhone(browser, rooms, base, account, { seed = null, tok
 }
 
 const received = (page) => page.evaluate(() => window.__ttRoom?.session?.received || window.__ttHost?.session?.received || []);
-const view = (page) => page.evaluate(() => window.__ttRoom?.session?.view || null);
 const counts = async (page) => {
   const el = page.getByTestId('mix-counts');
   return { total: Number(await el.getAttribute('data-total')), contributors: Number(await el.getAttribute('data-contributors')), text: await el.textContent() };
@@ -193,6 +191,9 @@ export default async function run() {
     await joinRoom(A, base, code, 'Anouk', { via: 'code' });
     await joinRoom(B, base, code, 'Bram', { via: 'link' });
     await waitForPlayers(H, 2);
+    await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
+    // the choice goes to the server and back: wait for the lobby to show Bingo's numbers, not Discobingo's
+    await H.waitForFunction(() => document.querySelector('[data-testid="room-mix-need"]')?.getAttribute('data-missing') === '16', null, { timeout: 10000 }).catch(() => {});
     assert(/nog geen nummers/.test((await counts(H)).text), 'lobby: "Mix van de groep: nog geen nummers"');
     assert(await H.getByTestId('room-music-mix').isDisabled(), 'Mix van de groep can not be chosen yet');
     assert(Number(await H.getByTestId('room-mix-need').getAttribute('data-missing')) === 16, 'Bingo 4×4 needs 16 songs: the lobby says how many are missing');
@@ -266,6 +267,7 @@ export default async function run() {
     assert(true, `after a server restart (room put back by the spelleider's phone) all ${ch.total} songs of the 3 phones are back: sent again automatically`);
 
     // ---------- Bingo from the mix (30-second fragments) ----------
+    await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
     await H.getByTestId('room-music-mix').check();
     await A.getByTestId('room-music-is-mix').waitFor();
     await H.getByTestId('room-mix-ok').waitFor();

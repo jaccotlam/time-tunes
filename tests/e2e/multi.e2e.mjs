@@ -3,18 +3,12 @@
 // of the host, a player who drops out, late join, removal), then Tijdlijn to a shared win,
 // and checks that nothing about the running song reaches a player before the reveal.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom } from './multi-helpers.mjs';
+import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, view, received, has, waitView } from './multi-helpers.mjs';
 import { checkSquare, findBingo } from '../../app/js/bingo.js';
 
 const SEED = 7;
-const view = (page) => page.evaluate(() => window.__ttRoom?.session?.view || null);
-const received = (page) => page.evaluate(() => window.__ttRoom?.session?.received || []);
 const song = async (host) => { const r = await hostRoom(host); return r.game.songs[r.game.current]; };
-const has = (text, needle) => new RegExp(`${String(needle).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`).test(text);
 
-async function waitView(page, v, timeout = 20000) {
-  await page.locator(`[data-view="${v}"]`).first().waitFor({ timeout });
-}
 async function waitRound(page, round) {
   await page.waitForFunction((r) => window.__ttRoom?.session?.view?.game?.round === r && window.__ttRoom.session.view.phase === 'answering', round, { timeout: 20000 });
   await page.locator('[data-testid="play-panel"]').waitFor();
@@ -37,7 +31,7 @@ async function bingoAnswer(page, a) {
 }
 
 /** A correct bingo answer for this view and song (prefers the square that brings a line closest). */
-function goodBingo(v, s, { typo = false, typed = true } = {}) {
+function goodBingo(v, s, { typo = false } = {}) {
   const { card, marks } = v.game.mine;
   const n = v.game.size;
   const lines = [];
@@ -46,7 +40,7 @@ function goodBingo(v, s, { typo = false, typed = true } = {}) {
   lines.push([...Array(n)].map((_, i) => i * n + i), [...Array(n)].map((_, i) => i * n + n - 1 - i));
   const score = (i) => Math.max(...lines.filter((l) => l.includes(i)).map((l) => l.filter((j) => marks[j] != null).length));
   const open = card.map((k, i) => ({ k, i })).filter((o) => marks[o.i] == null)
-    .filter((o) => (typed && (o.k === 'artist' || o.k === 'title')) || (o.k !== 'artist' && o.k !== 'title' && checkSquare(o.k, s.year, s.year) === true))
+    .filter((o) => o.k === 'artist' || o.k === 'title' || checkSquare(o.k, s.year, s.year) === true)
     .sort((a, b) => score(b.i) - score(a.i));
   const o = open[0];
   if (!o) return { pass: true };
@@ -206,7 +200,7 @@ export default async function run() {
     for (const p of [A, B]) await waitRound(p, 3);
     s = await song(H);
     const bBefore = await view(B);
-    const bAns = goodBingo(bBefore, s, { typed: false }); // a typed artist or title would stand in his own locked answer
+    const bAns = goodBingo(bBefore, s);
     await bingoAnswer(B, bAns.pass ? { pass: true } : bAns);
     await B.reload();
     await waitRound(B, 3);

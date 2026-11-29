@@ -5,7 +5,7 @@
 // cross-origin and are never cached here; the same goes for Spotify
 // (api.spotify.com, accounts.spotify.com).
 // Bump VERSION when the list below changes; old caches are removed on activate.
-const VERSION = 'v3-6';
+const VERSION = 'v3-11';
 const CACHE = `timetunesr-shell-${VERSION}`;
 const SHELL = [
   './',
@@ -17,6 +17,7 @@ const SHELL = [
   'js/logic.js',
   'js/deck.js',
   'js/player.js',
+  'js/fade.js',
   'js/scanner.js',
   'js/ui.js',
   'js/screens/start.js',
@@ -68,11 +69,39 @@ const SHELL = [
   'js/multi/quiz.js',
   'js/multi/mix.js',
   'js/multi/mix-share.js',
+  'js/multi/mix-lists.js',
+  'js/multi/mix-spotify.js',
   'js/spotify-top.js',
   'js/apple-match.js',
   'js/screens/room-mix.js',
   'js/spotify-setup.js',
+  'js/spotify-links.js',
   'js/screens/spotify-share.js',
+  'js/multi/disco.js',
+  'js/multi/party.js',
+  'js/account.js',
+  'js/discoball.js',
+  'js/screens/room-disco.js',
+  'css/disco.css',
+  'js/screens/room-join.js',
+  'css/join.css',
+  'js/screens/room-screen.js',
+  'css/screen.css',
+  'js/screens/disco-phone.js',
+  'css/disco-phone.css',
+  'js/screens/party-ui.js',
+  'css/party.css',
+  'js/screens/account-bits.js',
+  'js/screens/account.js',
+  'js/screens/my-rooms.js',
+  'css/account.css',
+  'js/musicbrainz.js',
+  'js/enrich.js',
+  'js/multi/order.js',
+  'js/played.js',
+  'js/screens/music-bits.js',
+  'js/screens/music-sheet.js',
+  'css/music.css',
 ];
 const NETWORK_TIMEOUT_MS = 4000;
 
@@ -100,8 +129,9 @@ self.addEventListener('fetch', (event) => {
   // Back from the Spotify login (?code=&state=): let the browser load it untouched.
   if (req.mode === 'navigate' && url.searchParams.has('state') && (url.searchParams.has('code') || url.searchParams.has('error'))) return;
   if (req.headers.has('range')) return;
-  // the room server ("Samen spelen") on the same Worker: always live, never cached
-  if (/^\/(health|rooms)(\/|$)/.test(url.pathname)) return;
+  // the room server ("Samen spelen") on the same Worker: always live, never cached (accounts
+  // too: GET /account carries a session token and the account's data)
+  if (/^\/(health|rooms|account)(\/|$)/.test(url.pathname)) return;
   event.respondWith(networkFirst(req));
 });
 

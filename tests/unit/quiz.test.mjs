@@ -52,13 +52,13 @@ test('te klein deck: alleen jaarvragen', () => {
     { id: '1', year: 1980, title: 'Een', artist: 'X' }, { id: '2', year: 1981, title: 'Twee', artist: 'X' },
     { id: '3', year: 1982, title: 'Drie', artist: 'Y' }, { id: '4', year: 1983, title: 'Vier', artist: 'The Y' },
   ];
-  assert.deepEqual(quizTypesFor(small), { year: true, decade: true, pivot: true, artist: false, title: true });
+  assert.deepEqual(quizTypesFor(small), { year: true, artist: false, title: true });
   assert.equal(makeQuestion(small, small[0], 'artist', seededRandom(1)).type, 'year', 'artiestvraag wordt jaarvraag');
   const types = questionTypes('mix', 9, quizTypesFor(small), seededRandom(1));
   assert.ok(!types.includes('artist'));
   const mix = questionTypes('mix', 9, quizTypesFor(deck), seededRandom(2));
   for (const t of ['year', 'artist', 'title']) assert.equal(mix.filter((x) => x === t).length, 3, 'mix: om de beurt');
-  assert.deepEqual(normalizeQuizSettings({ questions: 7, qtype: 'x', think: 99 }), { questions: 10, qtype: 'mix', qcats: ['year', 'decade', 'artist', 'title'], think: 20 });
+  assert.deepEqual(normalizeQuizSettings({ questions: 7, qtype: 'x', think: 99 }), { questions: 10, qtype: 'mix', think: 20 });
 });
 
 test('punten: goed = basis + snelheid, reeksbonus begrensd; ranglijst met gedeelde plek', () => {

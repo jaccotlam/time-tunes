@@ -8,11 +8,15 @@
 // view holds nothing about the running song: no id, no title, artist or year. Answers are
 // judged on the host.
 import { SQUARES } from '../bingo.js';
-import { describeAnswer, scoreOf, prevYearOf, FREE } from './game.js';
+import {
+  describeAnswer, scoreOf, FREE, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary,
+} from './game.js';
+import { avatarOf } from './party.js';
 import { PROMPTS } from './quiz.js';
+import { goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS, AUTO_NEXT_MS } from './disco.js';
 
 /** Bump when old and new apps can not understand each other any more. */
-export const PROTOCOL_VERSION = 2; // 2: more bingo categories, chosen in the room
+export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_CHARS = 64 * 1024;
 const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'pong'];
 const HOST_TYPES = ['welcome', 'state', 'error', 'ping'];
@@ -63,10 +67,11 @@ export function viewFor(room, pid, presence = {}) {
     code: room.code,
     phase: room.phase,
     settings: { ...room.settings },
-    you: me ? { id: me.id, name: me.name, host: !!me.host } : null,
+    you: me ? { id: me.id, name: me.name, host: !!me.host, avatar: avatarOf(me) } : null,
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
+      avatar: avatarOf(p),
       host: !!p.host,
       online: p.id === pid ? true : !!presence[p.id],
       answered: room.phase === 'answering' && !!g?.answers[p.id],
@@ -76,7 +81,7 @@ export function viewFor(room, pid, presence = {}) {
     game: null,
   };
   if (!g) return view;
-  const mineState = g.per[pid];
+  const mineState = own(g.per, pid);
   const game = {
     kind: g.kind,
     round: g.round,
@@ -91,27 +96,45 @@ export function viewFor(room, pid, presence = {}) {
     endedBy: room.phase === 'won' ? g.endedBy : null,
   };
   if (g.kind === 'quiz') {
-    game.quiz = quizView(room, pid, revealed);
+    game.quiz = quizView(room, pid, revealed, presence);
     if (mineState) game.mine = { score: mineState.score, streak: mineState.streak, right: mineState.right, rank: game.quiz.rankOf };
     delete game.quiz.rankOf;
   }
+  if (g.kind === 'disco') game.disco = discoView(room, pid, revealed, presence);
   if (mineState && g.kind !== 'quiz') {
-    if (g.kind === 'bingo') {
+    if (g.kind === 'disco') {
+      const fun = discoFun(mineState);
+      const outcome = revealed && room.phase === 'revealed' && own(g.prev, pid) ? discoOutcome(g, pid) : null;
+      game.mine = {
+        // the streak and jokers as they stand now (during a question: up to the last round)
+        streak: fun.streak,
+        jokers: fun.jokers,
+        // after the reveal: a joker earned / spent in this round
+        jokerEarned: !!outcome?.earned,
+        jokerSpent: !!outcome?.spent,
+        card: mineState.card.slice(),
+        // stamped squares show the year of the song that stamped them; '*' = free (centre, late start)
+        marks: mineState.marks.map((m) => (m == null ? null : m === FREE ? FREE : g.songs[m]?.year ?? FREE)),
+        goalCells: goalCells(mineState.marks, g.disco.win),
+        lines: completeLines(mineState.marks).length,
+        stamped: stampedCount(mineState.marks),
+        bingo: reachedGoal(mineState.marks, g.disco.win),
+        winLine: g.winLines?.[pid] || null,
+      };
+    } else if (g.kind === 'bingo') {
       game.mine = {
         card: mineState.card.slice(),
         // stamped squares show the year of the song that stamped them (never the running song before the reveal)
         marks: mineState.marks.map((m) => (m == null ? null : m === FREE ? FREE : g.songs[m]?.year ?? FREE)),
         winLine: g.winLines?.[pid] || null,
       };
-      // the song before this one is known to everybody: "Ouder / Nieuwer dan vorige" needs it
-      game.prevYear = prevYearOf(g);
     } else {
       game.mine = { timeline: mineState.timeline.map((id) => songInfo(g.songs[id])) };
     }
-    if (room.phase === 'answering' && g.answers[pid]) game.answer = { ...g.answers[pid] };
+    if (room.phase === 'answering' && own(g.answers, pid)) game.answer = { ...g.answers[pid] };
   }
   if (revealed && g.current && g.results) {
-    const r = g.results[pid] || null;
+    const r = own(g.results, pid) || null;
     const cur = g.songs[g.current];
     game.reveal = {
       // a song from the "Mix van de groep" says whose favourite it was (names only, after the reveal)
@@ -125,7 +148,9 @@ export function viewFor(room, pid, presence = {}) {
         correct: !!g.results[p.id].correct,
         none: !!g.results[p.id].none,
         pass: !!g.results[p.id].pass,
+        avatar: avatarOf(p),
         label: describeAnswer(g, p.id, answerFromResult(g.results[p.id]), { forOwner: true }),
+        ...(g.kind === 'disco' ? discoResult(g, p.id) : {}),
       })),
       roundWinners: g.roundWinners.map((id) => nameOf(room, id)),
     };
@@ -138,11 +163,13 @@ export function viewFor(room, pid, presence = {}) {
  * The quiz part of a view: the question and its four answers (everybody may see those),
  * the clock (server time), how many answered; which answer is right only after the reveal.
  */
-function quizView(room, pid, revealed) {
+function quizView(room, pid, revealed, presence = {}) {
   const g = room.game;
   const Q = g.quiz;
   const q = Q.q;
   const ids = room.players.map((p) => p.id).filter((id) => g.per[id]);
+  // "x van y hebben geantwoord" counts who is there: an away player's seat is never waited for
+  const here = ids.filter((id) => id === pid || !!presence[id]);
   const scores = Object.fromEntries(ids.map((id) => [id, g.per[id].score]));
   const rankNow = Object.fromEntries(ids.map((id) => [id, 1 + ids.filter((o) => scores[o] > scores[id]).length]));
   const out = {
@@ -152,12 +179,12 @@ function quizView(room, pid, revealed) {
     qtype: Q.qtype,
     onlyYears: !Q.available?.artist && !Q.available?.title,
     type: q?.type || null,
-    prompt: q ? q.prompt || PROMPTS[q.type] : '',
+    prompt: q ? PROMPTS[q.type] : '',
     options: q && room.phase !== 'won' ? q.options.slice() : [],
     startedAt: room.phase === 'answering' ? Q.startedAt : null,
     deadline: room.phase === 'answering' ? Q.deadline : null,
-    answered: room.phase === 'answering' ? ids.filter((id) => g.answers[id]).length : 0,
-    playing: ids.length,
+    answered: room.phase === 'answering' ? here.filter((id) => g.answers[id]).length : 0,
+    playing: here.length, // taking part and online
     choice: room.phase === 'answering' && g.answers[pid] ? g.answers[pid].choice : null,
     reveal: null,
     ranking: null,
@@ -167,6 +194,7 @@ function quizView(room, pid, revealed) {
     out.ranking = room.players.filter((p) => g.per[p.id]).map((p) => ({
       id: p.id,
       name: p.name,
+      avatar: avatarOf(p),
       score: scores[p.id],
       rank: rankNow[p.id],
       prevRank: Q.prevRanks?.[p.id] ?? null,
@@ -186,6 +214,129 @@ function quizView(room, pid, revealed) {
   return out;
 }
 
+/**
+ * The Discobingo part of a view. The category is public from the start of the round; the
+ * literal answers of others only come with the reveal (in reveal.results).
+ */
+function discoView(room, pid, revealed, presence = {}) {
+  const g = room.game;
+  const D = g.disco;
+  const live = room.phase === 'answering' || room.phase === 'revealed';
+  const shown = revealed && room.phase === 'revealed';
+  const r = own(g.results, pid);
+  const pending = shown ? stillChoosing(g) : [];
+  const doubts = shown ? undecided(g) : [];
+  const stop = shown && (g.roundWinners || []).length > 0;
+  // a card without marks (a broken state) is left out rather than breaking every view
+  const ids = room.players.map((p) => p.id).filter((id) => Array.isArray(own(g.per, id)?.marks));
+  const fastest = shown || (room.phase === 'won' && g.current && g.results) ? own(g.disco, 'fastest') ?? null : null;
+  const fastPlayer = fastest ? room.players.find((p) => p.id === fastest) : null;
+  const summary = room.phase === 'won' ? discoSummary(room) : null;
+  return {
+    cat: live ? D.cat : null,
+    spin: g.round, // a new value = a new spin of the ball
+    spunAt: live ? D.spunAt : null, // server time (compare with meta.now): an old spin is not animated again
+    spinMs: SPIN_MS,
+    win: D.win, // the goal that counts now ("Eerste bingo bij" is settings.win)
+    // the goals won so far, in order: [{ win, ids, names, round }] ("1 lijn: Anouk")
+    stages: (Array.isArray(D.stages) ? D.stages : []).map((s) => ({ win: s.win, ids: s.winners.slice(), names: s.winners.map((id) => nameOf(room, id)), round: s.round })),
+    // Bingo stop (revealed only): who made it (first one first), their winning cells and card, and
+    // the goals the leader may go on with. No song data: the round is revealed already.
+    bingo: stop ? {
+      win: D.win,
+      next: nextGoals(D.win),
+      winners: g.roundWinners.filter((id) => own(g.per, id)).map((id) => {
+        const p = room.players.find((x) => x.id === id);
+        const s = g.per[id];
+        return {
+          id, name: nameOf(room, id), avatar: avatarOf(p),
+          card: s.card.slice(),
+          marks: s.marks.map((m) => (m == null ? null : m === FREE ? FREE : g.songs[m]?.year ?? FREE)),
+          cells: (own(g.winLines, id) || []).slice(),
+        };
+      }),
+    } : null,
+    // the automatic reveal while answering: the server time it happens (null = no countdown),
+    // its length, and whether the leader tapped "Wacht nog" this round. Says only that
+    // everybody answered (which "x van y" already shows), nothing about any answer.
+    autoAt: room.phase === 'answering' && Number.isFinite(D.autoAt) ? D.autoAt : null,
+    autoMs: AUTO_REVEAL_MS,
+    autoHeld: room.phase === 'answering' && !!D.hold,
+    // Automodus after the reveal: the server time the next song starts by itself (null = none now)
+    nextAt: room.phase === 'revealed' && Number.isFinite(D.nextAt) ? D.nextAt : null,
+    nextMs: AUTO_NEXT_MS,
+    // after the reveal: my stamp choice and where I may put it
+    choice: shown && Number.isInteger(own(D.choices, pid)) ? D.choices[pid] : null,
+    choosable: shown ? choosableSquares(g, pid) : [],
+    mustChoose: shown ? stillChoosing(g).includes(pid) : false,
+    waitingForHost: shown && r?.verdict === 'doubt',
+    noSquare: shown && !!r?.correct && !choosableSquares(g, pid).length,
+    // with a joker: the open squares of another colour I may put the chip on (empty without one)
+    jokerSquares: shown ? jokerSquares(g, pid) : [],
+    // "⚡ Snelste" of this round, after the reveal only (never an answer time itself)
+    fastest: fastPlayer ? { id: fastPlayer.id, name: fastPlayer.name, avatar: avatarOf(fastPlayer) } : null,
+    // the winner screen: everybody's statistics and the awards ("Prijsuitreiking")
+    stats: summary ? summary.stats : null,
+    awards: summary ? summary.awards : null,
+    pending,
+    doubts,
+    // after the reveal, for the leader and the tv: everybody who may lay a chip this round and how
+    // far they are: 'placed' | 'choosing' | 'away' (offline: placed automatically) | 'doubt'
+    chips: shown ? chipStates(room, pending, doubts, presence) : [],
+    // everybody's progress (no song data in it)
+    progress: ids.map((id) => {
+      const m = g.per[id].marks;
+      const fun = discoFun(g.per[id]);
+      // toGo: squares still to stamp for the goal (0 = reached; 1 = "spannend"); streak and
+      // jokers as they stand (during a question: up to the last round, nothing of this one)
+      return {
+        id, name: nameOf(room, id), avatar: avatarOf(room.players.find((p) => p.id === id)), stamped: stampedCount(m), lines: completeLines(m).length,
+        best: bestLineCount(m), bingo: reachedGoal(m, D.win), toGo: squaresToGo(m, D.win), streak: fun.streak, jokers: fun.jokers,
+      };
+    }),
+  };
+}
+
+/** After the reveal: one entry per player who lays (or may lay) a chip this round, in room order. */
+function chipStates(room, pending, doubts, presence) {
+  const g = room.game;
+  const out = [];
+  for (const p of room.players) {
+    const r = own(g.results, p.id);
+    if (!r || !own(g.prev, p.id)) continue;
+    let state = null;
+    if (doubts.includes(p.id)) state = 'doubt';
+    else if (pending.includes(p.id)) state = presence[p.id] ? 'choosing' : 'away';
+    else if (r.correct && Number.isInteger(own(g.disco.choices, p.id)) && own(g.per, p.id)?.marks?.[g.disco.choices[p.id]] === g.current) state = 'placed';
+    if (state) out.push({ id: p.id, name: p.name, avatar: avatarOf(p), state, online: !!presence[p.id] });
+  }
+  return out;
+}
+
+/** Discobingo fields of one entry in reveal.results: the literal answer, the verdicts and the stamp. */
+function discoResult(g, id) {
+  const r = g.results[id];
+  const at = own(g.disco.choices, id);
+  const stamped = r.correct && Number.isInteger(at) && own(g.per, id)?.marks?.[at] === g.current ? at : null;
+  const o = own(g.prev, id) ? discoOutcome(g, id) : null;
+  return {
+    streak: discoFun(own(g.per, id)).streak, // after this round (an undecided doubt: as it was)
+    fastest: own(g.disco, 'fastest') === id,
+    jokerEarned: !!o?.earned,
+    jokerSpent: !!o?.spent, // the chip lies on another colour
+    cat: r.cat ?? g.disco.cat,
+    verdict: r.verdict ?? null, // 'right' | 'wrong' | 'doubt' | null (no answer / pass)
+    auto: r.auto ?? null,
+    decided: !!r.decided,
+    overridden: !!r.overridden,
+    doubt: r.verdict === 'doubt',
+    text: r.text ?? null,
+    guess: r.guess ?? null,
+    stamped,
+    noSquare: !!r.correct && !choosableSquares(g, id).length,
+  };
+}
+
 const nameOf = (room, id) => room.players.find((p) => p.id === id)?.name || '?';
 
 /** Reconstruct the given answer from a judged result (for describeAnswer). */
@@ -194,7 +345,8 @@ export function answerFromResult(r) {
   if (r.pass) return { pass: true };
   if (r.slot != null) return { slot: r.slot };
   if (r.choice != null) return { choice: r.choice };
-  return { index: r.index, guess: r.guess, text: r.text, pick: r.pick };
+  if (r.cat) return { guess: r.guess, text: r.text };
+  return { index: r.index, guess: r.guess, text: r.text };
 }
 
 /** Label of a bingo square for the UI. */

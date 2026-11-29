@@ -1,4 +1,5 @@
 import { icons } from '../ui.js';
+import { legendHtml } from './room-disco.js';
 
 export const name = 'rules';
 
@@ -55,22 +56,36 @@ export function render(root) {
 
       <section class="rule rule-multi" data-testid="rules-multi">
         <h2><span class="rule-num">3</span>Ieder een eigen telefoon</h2>
-        <p>Speel Bingo of Tijdlijn samen, terwijl iedereen op zijn eigen telefoon antwoordt.</p>
+        <p>Speel Discobingo, Bingo of Tijdlijn samen, terwijl iedereen op zijn eigen telefoon antwoordt.</p>
         <ol>
           <li>De spelleider kiest <em>Maak een kamer</em>. Zijn toestel speelt de muziek: zet het op een speaker. De spelleider mag zelf ook meespelen.</li>
-          <li>Bij Bingo kiest de spelleider in de kamer welke categorieën op de kaarten komen, zoals <em>Raad het decennium</em> (je kiest dan uit alle decennia), <em>Vijf jaar</em>, <em>Ouder of nieuwer dan het vorige nummer</em> of <em>Exact jaar</em>. De vakjes passen zich aan de muziek aan: bij vooral recente nummers geen <em>Jaren 70</em>.</li>
           <li>De rest kiest <em>Doe mee</em> en vult de kamercode van 4 letters in, of scant de QR-code op het scherm van de spelleider.</li>
+          <li>Is er een tv of laptop? Tik in de kamer op <em>Open het grote scherm</em>: daar ziet iedereen de QR-code, de discobal, wie er geantwoord heeft, het nummer en de winnaar. Het grote scherm speelt zelf geen muziek.</li>
           <li>Per nummer antwoordt iedereen tegelijk op zijn eigen kaart of tijdlijn en zet zijn antwoord vast. Wijzigen mag tot de onthulling.</li>
           <li>De spelleider onthult. De app controleert alle antwoorden; bij een getypte artiest of titel tellen kleine typefouten niet, en bij twijfel draait de spelleider het oordeel met één tik om.</li>
           <li>Halen meerdere spelers in dezelfde ronde een volle rij of het doel, dan delen ze de winst. Wie later instapt, begint zo ver als wie het verst achter ligt.</li>
         </ol>
       </section>
 
-      <section class="rule rule-multi" data-testid="rules-quiz">
-        <h2><span class="rule-num">4</span>Quiz</h2>
-        <p>Een muziekquiz voor een verjaardag of feestje, met ieder een eigen telefoon. De spelleider kiest de muziek (het ingebouwde deck of een eigen playlist), het aantal vragen, de soort vragen en de bedenktijd.</p>
+      <section class="rule rule-multi rule-disco" data-testid="rules-disco">
+        <h2><span class="rule-num">4</span>Discobingo</h2>
+        <p>Bingo met een discobal. Ieder speelt op een eigen telefoon. Iedereen heeft een eigen 5×5-kaart met vier soorten vakjes en een ster in het midden.</p>
+        ${legendHtml('rules-disco-legend')}
         <ol>
-          <li>Het nummer speelt bij de spelleider. Op elke telefoon staat dezelfde vraag met antwoorden om uit te kiezen: <em>uit welk jaar</em>, <em>uit welk decennium</em> (alle decennia), <em>van vóór of na een jaar</em>, <em>wie is de artiest</em> of <em>hoe heet dit nummer</em>. De spelleider kiest in de kamer welke soorten vragen meedoen.</li>
+          <li>Per nummer draait de discobal en kiest de vraag: <em>exact jaar</em> (precies goed, geen marge), <em>artiest of band</em>, <em>jaartal</em> (2 jaar ernaast mag) of <em>titel</em>. Alle vier komen even vaak aan de beurt.</li>
+          <li>De muziek komt zacht op terwijl de bal draait. Iedereen antwoordt op zijn eigen telefoon; wijzigen mag tot de onthulling. Weet je het niet? Tik op <em>Weet ik niet</em>. Heeft iedereen geantwoord, dan volgt het resultaat vanzelf na 4 seconden (de spelleider kan ook meteen onthullen of <em>Wacht nog</em> kiezen).</li>
+          <li>Een kleine typefout is gewoon goed. Twijfelgeval? Dan beslist de spelleider met <em>Goed</em> of <em>Fout</em>. Elk oordeel draait hij met één tik om.</li>
+          <li>Goed? Dan kies je zelf een open vakje van die kleur en leg je er je fiche op. Verplaatsen mag tot de bal weer draait. De spelleider ziet wie er nog kiest; gaat hij toch door, of ben je even weg, dan krijg je het beste vakje.</li>
+          <li>Bingo! Wie met zijn fiche het doel haalt (eerst 1 lijn, 2 lijnen of een volle kaart: de spelleider kiest dat), legt het spel meteen stil; dat fiche ligt vast. Wie die ronde ook goed had, mag zijn fiche nog leggen en wint mee. Daarna kiest de spelleider: doorgaan voor 2 lijnen of een volle kaart, of stoppen voor de prijsuitreiking. Een lijn is een rij, kolom of diagonaal; de ster telt mee.</li>
+        </ol>
+        <p>Discobingo werkt alleen met de kamerserver en heeft minstens 25 nummers nodig. Wie later instapt, krijgt een nieuwe kaart met evenveel gratis vakjes als de speler die er het minst heeft.</p>
+      </section>
+
+      <section class="rule rule-multi" data-testid="rules-quiz">
+        <h2><span class="rule-num">5</span>Quiz</h2>
+        <p>Een muziekquiz voor een feest of een avond met vrienden, met ieder een eigen telefoon. De spelleider kiest de muziek (het ingebouwde deck of een eigen playlist), het aantal vragen, de soort vragen en de bedenktijd.</p>
+        <ol>
+          <li>Het nummer speelt bij de spelleider. Op elke telefoon staat dezelfde vraag met vier antwoorden: <em>uit welk jaar</em>, <em>wie is de artiest</em> of <em>hoe heet dit nummer</em>.</li>
           <li>De klok start zodra de muziek speelt. Je kiest één antwoord; wijzigen kan niet.</li>
           <li>Goed is 500 punten plus tot 500 extra voor snelheid: hoe sneller, hoe meer. Meerdere goede antwoorden achter elkaar geven een kleine bonus. Fout of geen antwoord: 0 punten.</li>
           <li>Heeft iedereen geantwoord of is de tijd om, dan volgt het antwoord met de tussenstand. Na de laatste vraag staan de beste drie op het podium; gelijke punten delen de plek.</li>

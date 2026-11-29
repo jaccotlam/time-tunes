@@ -8,7 +8,7 @@
 // also shown at 1280×720 (laptop / tv). Last: the PeerJS route says the quiz needs the server.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, setCheck } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { QUIZ_BASE, QUIZ_SPEED } from '../../app/js/multi/quiz.js';
 
@@ -20,8 +20,7 @@ const TRACKS = [
 ].map(([title, artist, year], i) => ({ n: i + 1, itunesId: 7700000 + i, title, artist, year, previewUrl: `https://audio-ssl.itunes.apple.com/fake/q${i}.m4a` }));
 
 async function shot(page, name) {
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
+  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true, animations: 'disabled' });
 }
 /** A lobby option: scrolled to the middle first, so the sticky start button does not cover it. */
 async function segCheck(page, testid) {
@@ -29,8 +28,6 @@ async function segCheck(page, testid) {
   await el.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await el.check();
 }
-const view = (page) => page.evaluate(() => window.__ttRoom?.session?.view || null);
-const received = (page) => page.evaluate(() => window.__ttRoom?.session?.received || []);
 
 async function quizPhone(browser, rooms, opts) {
   const p = await phone(browser, rooms, opts);
@@ -66,7 +63,7 @@ async function assertNoAnswer(page, round, song, label) {
     if (m.t !== 'state' || m.view?.phase !== 'answering' || m.view.game?.round !== round) continue;
     const t = JSON.stringify(m);
     if (t.includes('"reveal":{') || /"answer":\d/.test(t)) throw new Error(`${label}: right answer before the reveal (round ${round})`);
-    if (t.includes(song.previewUrl) || t.includes('"lead":')) throw new Error(`${label}: the song reached a player (round ${round})`);
+    if (t.includes(`"itunesId":${song.itunesId}`) || t.includes('"lead":')) throw new Error(`${label}: the song reached a player (round ${round})`);
   }
 }
 
@@ -103,8 +100,7 @@ export default async function run() {
     await segCheck(H, 'room-quiz-time-15');
     await H.locator('[data-testid="room-quiz-time-15"]:checked').waitFor();
     await segCheck(H, 'room-quiz-count-10');
-    // the kinds of question: year, artist and title in turns (decade and "vóór of na" have their own script)
-    for (const [k, on] of [['year', true], ['artist', true], ['title', true], ['decade', false], ['pivot', false]]) await setCheck(H, `room-quiz-kind-${k}`, on);
+    await segCheck(H, 'room-quiz-type-mix');
     assert(/Verjaardag/.test(await H.getByTestId('room-quiz-summary').textContent()), 'the quiz plays the spelleider\'s own playlist');
     await A.waitForFunction(() => /Quiz/.test(document.querySelector('[data-testid="room-wait"]')?.textContent || '') && /15 s/.test(document.querySelector('[data-testid="room-wait"]').textContent));
     assert(true, 'players see "Quiz (10 vragen, 15 s bedenktijd, …)" in the lobby');
@@ -112,7 +108,7 @@ export default async function run() {
     await H.getByTestId('room-start').click();
 
     const types = new Set();
-    const titles = new Set(TRACKS.map((t) => t.previewUrl));
+    const titles = new Set(TRACKS.map((t) => t.itunesId));
     let dirk = null;
     for (let round = 1; round <= 10; round++) {
       await hostQuestion(H, round);
@@ -122,7 +118,7 @@ export default async function run() {
       const right = await rightIndex(H, A);
       const wrong = (right + 1) % 4;
       const { song } = await serverHost(H);
-      assert(titles.has(song.previewUrl), `question ${round} (${q.type}): "${song.title}" from the playlist; options ${q.options.join(' | ')}`);
+      assert(titles.has(song.itunesId), `question ${round} (${q.type}): "${song.title}" from the playlist; options ${q.options.join(' | ')}`);
       for (const p of players) await assertNoAnswer(p, round, song, 'player');
       if (round === 1) {
         await shot(A, 'quiz-02-player-question');

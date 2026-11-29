@@ -1,6 +1,6 @@
 // Playback for the hidden player. Two sources behind one interface:
-// - 'preview' (default): 30-second iTunes previews in the <audio> element. For every
-//   card we first look up a fresh previewUrl (preview links can expire); when that
+// - 'preview' (default): 30-second Apple Music previews in the <audio> element. For every
+//   card we first look up a fresh previewUrl by itunesId (preview links can expire); when that
 //   fails we fall back to the previewUrl stored in the deck.
 // - 'spotify': the whole song on the user's Spotify Connect device (js/spotify.js),
 //   stopped after the chosen duration. Any Spotify failure falls back to the preview.
@@ -75,6 +75,7 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
+/** A fresh preview for a card: Apple Music by itunesId. */
 async function lookupPreview(card) {
   if (!card.itunesId) return null;
   if (lookupCache.has(card.itunesId)) return lookupCache.get(card.itunesId);
@@ -192,6 +193,9 @@ export function stop() {
   }
   update({ status: 'idle', error: null, cardId: null, currentTime: 0, device: null, devices: [] });
 }
+
+/** The <audio> element of the fragments (fade.js fades its volume). */
+export const audioElement = () => el();
 
 /** Skip Spotify for the current card and play its 30-second preview instead. */
 export function usePreview() {

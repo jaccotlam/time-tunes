@@ -8,21 +8,7 @@
 import { seededRandom, shuffle } from '../logic.js';
 import { normalizeTitle, normalizeArtist, splitArtists } from '../spotify-match.js';
 
-export const QUIZ_TYPES = ['mix', 'year', 'artist', 'title', 'decade', 'pivot'];
-/** The kinds of question a spelleider can switch on in the room (any mix of them). */
-export const QUIZ_KINDS = ['year', 'decade', 'pivot', 'artist', 'title'];
-export const QUIZ_KIND_LABELS = { year: 'Jaar', decade: 'Decennium', pivot: 'Vóór of na', artist: 'Artiest', title: 'Titel' };
-export const DEFAULT_QUIZ_KINDS = ['year', 'decade', 'artist', 'title'];
-/** "Uit welk decennium?": always every decade, oldest first. */
-export const QUIZ_DECADES = [
-  { label: 'Jaren 60 of ouder', has: (y) => y < 1970 },
-  { label: 'Jaren 70', has: (y) => y >= 1970 && y < 1980 },
-  { label: 'Jaren 80', has: (y) => y >= 1980 && y < 1990 },
-  { label: 'Jaren 90', has: (y) => y >= 1990 && y < 2000 },
-  { label: 'Jaren 00', has: (y) => y >= 2000 && y < 2010 },
-  { label: 'Jaren 10', has: (y) => y >= 2010 && y < 2020 },
-  { label: 'Jaren 20', has: (y) => y >= 2020 },
-];
+export const QUIZ_TYPES = ['mix', 'year', 'artist', 'title'];
 export const QUIZ_COUNTS = [10, 15, 20];
 export const QUIZ_TIMES = [15, 20, 30];
 export const DEFAULT_QUIZ = { questions: 10, qtype: 'mix', think: 20 };
@@ -36,14 +22,12 @@ export const QUIZ_STREAK_MAX = 200;
 export const QUIZ_START_FALLBACK_MS = 6000;
 /** Answers that arrive a little after the deadline (network) still count. */
 export const QUIZ_GRACE_MS = 800;
-export const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+export const LETTERS = ['A', 'B', 'C', 'D'];
 
 export const PROMPTS = {
   year: 'Uit welk jaar is dit nummer?',
   artist: 'Wie is de artiest?',
   title: 'Hoe heet dit nummer?',
-  decade: 'Uit welk decennium is dit nummer?',
-  pivot: 'Van vóór of na dat jaar?',
 };
 
 const artistKey = (a) => splitArtists(a || '')[0] || normalizeArtist(a || '');
@@ -53,28 +37,18 @@ const titleKey = (t) => normalizeTitle(t || '');
 export function quizTypesFor(cards) {
   const artists = new Set((cards || []).map((c) => artistKey(c.artist)).filter(Boolean));
   const titles = new Set((cards || []).map((c) => titleKey(c.title)).filter(Boolean));
-  return { year: true, decade: true, pivot: true, artist: artists.size >= 4, title: titles.size >= 4 };
-}
-
-/** The chosen kinds of a quiz: `qcats` when given, otherwise from the older single `qtype`. */
-export function quizKinds(s = {}) {
-  const list = Array.isArray(s.qcats) ? QUIZ_KINDS.filter((k) => s.qcats.includes(k)) : [];
-  if (list.length) return list;
-  if (QUIZ_KINDS.includes(s.qtype)) return [s.qtype];
-  return s.qtype === 'mix' ? ['year', 'artist', 'title'] : DEFAULT_QUIZ_KINDS.slice();
+  return { year: true, artist: artists.size >= 4, title: titles.size >= 4 };
 }
 
 /**
- * The kind of every question: the chosen kinds in turns (shuffled per block). `qtype`: one
- * kind, 'mix' (year / artist / title) or a list of kinds. Kinds the deck does not allow
- * become year questions.
+ * The kind of every question: `qtype` for all of them, or with 'mix' year / artist / title
+ * in turns (shuffled per three). Kinds the deck does not allow become year questions.
  */
 export function questionTypes(qtype, total, available, rand = Math.random) {
-  const kinds = Array.isArray(qtype) ? qtype : qtype === 'mix' ? ['year', 'artist', 'title'] : [qtype];
   const ok = (t) => t === 'year' || available[t];
   const out = [];
   while (out.length < total) {
-    const block = kinds.length > 1 ? shuffle(kinds, rand) : kinds;
+    const block = qtype === 'mix' ? shuffle(['year', 'artist', 'title'], rand) : [qtype];
     for (const t of block) if (out.length < total) out.push(ok(t) ? t : 'year');
   }
   return out;
@@ -126,18 +100,6 @@ function distractors(cards, song, kind, rand) {
  * has too few different artists / titles.
  */
 export function makeQuestion(cards, song, type, rand = Math.random, maxYear) {
-  const y = Number(song.year);
-  if (type === 'decade') {
-    return { type, options: QUIZ_DECADES.map((d) => d.label), answer: QUIZ_DECADES.findIndex((d) => d.has(y)) };
-  }
-  if (type === 'pivot') {
-    // a year close to the song's own: 1–4 years before it or 0–3 after it
-    const top = maxYear ?? new Date().getFullYear();
-    const d = 1 + Math.floor(rand() * 4);
-    let pivot = rand() < 0.5 ? y - d + 1 : y + d;
-    if (pivot > top) pivot = y - d + 1;
-    return { type, prompt: `Is dit nummer van vóór ${pivot}, of van ${pivot} of later?`, options: [`Vóór ${pivot}`, `${pivot} of later`], answer: y < pivot ? 0 : 1 };
-  }
   if (type === 'artist' || type === 'title') {
     const wrong = distractors(cards, song, type, rand);
     if (wrong.length === 3) {
@@ -172,8 +134,6 @@ export function normalizeQuizSettings(s = {}) {
   return {
     questions: QUIZ_COUNTS.includes(Number(s.questions)) ? Number(s.questions) : DEFAULT_QUIZ.questions,
     qtype: QUIZ_TYPES.includes(s.qtype) ? s.qtype : DEFAULT_QUIZ.qtype,
-    // the kinds of question, chosen by the spelleider in the room
-    qcats: quizKinds(s),
     think: QUIZ_TIMES.includes(Number(s.think)) ? Number(s.think) : DEFAULT_QUIZ.think,
   };
 }
