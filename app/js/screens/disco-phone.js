@@ -19,6 +19,7 @@ import {
 } from './room-disco.js';
 import { patch, winnerHtml, confettiHtml, leaderAwayHtml, diagHtml } from './room-ui.js';
 import { icons, esc, vibrate } from '../ui.js';
+import { avatarOf } from '../multi/party.js';
 import { avatarHtml, streakMark, jokerMark, awardsListHtml, myAwardsLine } from './party-ui.js';
 
 const SPLASH_MS = 1100;
@@ -549,7 +550,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
         <div class="ph-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       </div>`,
       foot: `<p class="ph-count${all ? ' is-all' : ''}" data-testid="disco-answered" data-answered="${answered}" data-total="${total}">${all ? 'Iedereen heeft geantwoord!' : `${answered} van ${total} ${total === 1 ? 'heeft' : 'hebben'} geantwoord`}</p>
-        ${autoTimerHtml(d, serverNow(), { testid: 'disco-auto' })}
+        ${autoTimerHtml(d, serverNow(), { testid: 'disco-auto', driver: v.you ? avatarOf(v.you) : '' })}
         <button class="ph-edit" type="button" data-action="ph-edit" data-testid="disco-edit">${sent?.pass ? 'Toch een idee?' : 'Wijzig'}</button>`,
     };
   }
