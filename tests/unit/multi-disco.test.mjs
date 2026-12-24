@@ -119,7 +119,8 @@ test('antwoorden per categorie: controle, wijzigen tot de onthulling, weet ik ni
     if (cat === 'exact') assert.equal(r.game.results.p0.auto, 'right', 'exact jaar: de machine beslist');
     assert.equal(r.game.results.p1.pass, true);
     assert.equal(r.game.results.p2.none, true);
-    assert.deepEqual(stillChoosing(r.game), choosableSquares(r.game, 'p0').length ? ['p0'] : []);
+    // p1 keeps passing: every 5th time is a troostvakje to choose (gift.test.mjs)
+    assert.deepEqual(stillChoosing(r.game), ['p0', 'p1'].filter((id) => choosableSquares(r.game, id).length));
     r = nextRound(r, { now: 5000 + round });
   }
   assert.equal(tried.size, 4, 'alle vier categorieën geprobeerd');

@@ -10,7 +10,7 @@
 // the PeerJS route (only works with the server).
 import { launch, startServer, assert, OUT } from './helpers.mjs';
 import { join } from 'node:path';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, reveal } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { checkSquare } from '../../app/js/bingo.js';
 
@@ -292,7 +292,7 @@ export default async function run() {
       await bingoAnswer(A, goodBingo(await view(A), song));
       await bingoAnswer(B, goodBingo(await view(B), song));
       if (round === 1) { await shot(H, 'mix-07a-host-answering'); await shot(A, 'mix-07b-player-answering'); }
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await A.locator('[data-view="revealed"]').first().waitFor({ timeout: 20000 });
       const by = await A.getByTestId('room-song-by').textContent();
       assert(/Uit de favorieten van /.test(by), `reveal says whose favourite it was (${by})`);
@@ -335,7 +335,7 @@ export default async function run() {
       played.add(song.title);
       await timelineAnswer(A, song);
       await timelineAnswer(B, song);
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await A.locator('[data-view="revealed"]').first().waitFor({ timeout: 20000 });
       await H.getByTestId('room-next').click();
       if (round > 30) throw new Error('Tijdlijn does not end');

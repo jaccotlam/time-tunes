@@ -3,7 +3,7 @@
 // of the host, a player who drops out, late join, removal), then Tijdlijn to a shared win,
 // and checks that nothing about the running song reaches a player before the reveal.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, view, received, has, waitView } from './multi-helpers.mjs';
+import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, view, received, has, waitView, reveal, removeInGame, closeRoom } from './multi-helpers.mjs';
 import { checkSquare, findBingo } from '../../app/js/bingo.js';
 
 const SEED = 7;
@@ -162,7 +162,7 @@ export default async function run() {
     assert((await H.getByTestId('room-reveal').getAttribute('data-ready')) === 'true', 'reveal button lights up when everybody answered');
     await shot(H, '76-multi-host-all-answered');
     for (const [p, n] of [[A, 'Anouk'], [B, 'Bram']]) await assertNoSpoiler(p, s, `${n} after locking`);
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     await waitView(B, 'revealed');
     assert((await A.getByTestId('my-result').getAttribute('data-correct')) === 'true', 'typed artist with a typo is approved automatically');
@@ -188,10 +188,10 @@ export default async function run() {
     assert(true, 'host sees Cas offline');
     assert((await H.getByTestId('room-reveal').getAttribute('data-ready')) === 'true', 'an offline player does not block the round');
     await shot(H, '79-multi-host-offline');
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     const casRemove = await H.locator('[data-testid^="room-player-"][data-name="Cas"]').getAttribute('data-testid');
-    await H.getByTestId(casRemove.replace('room-player-', 'room-remove-')).click();
+    await removeInGame(H, casRemove.replace('room-player-', 'room-remove-'));
     await H.waitForFunction(() => ![...document.querySelectorAll('[data-testid^="room-player-"]')].some((e) => e.dataset.name === 'Cas'));
     assert((await hostRoom(H)).players.length === 2, 'host removed Cas');
     await H.getByTestId('room-next').click();
@@ -209,7 +209,7 @@ export default async function run() {
     assert((await B.locator('[data-testid="answer-state"]').getAttribute('data-state')) === 'locked', 'player reload: locked answer is still there');
     await assertNoSpoiler(B, s, 'Bram after reload');
     await bingoAnswer(A, goodBingo(await view(A), s));
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     await H.getByTestId('room-next').click();
 
@@ -238,7 +238,7 @@ export default async function run() {
     assert(true, 'host reload: the answers given before the reload are kept');
     await bingoAnswer(B, { pass: true });
     await bingoAnswer(D.page, { pass: true });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     await H.getByTestId('room-next').click();
 
@@ -250,7 +250,7 @@ export default async function run() {
       await waitRound(A, round);
       s = await song(H);
       await bingoAnswer(A, goodBingo(await view(A), s));
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await waitView(H, 'revealed');
       await H.getByTestId('room-next').click();
     }
@@ -266,7 +266,7 @@ export default async function run() {
 
     // Remove an online player: Dirk gets a clear message.
     const dRemove = await H.locator('[data-testid^="room-player-"][data-name="Dirk"]').getAttribute('data-testid');
-    await H.getByTestId(dRemove.replace('room-player-', 'room-remove-')).click();
+    await removeInGame(H, dRemove.replace('room-player-', 'room-remove-'));
     await D.page.locator('[data-testid="room-error"][data-code="removed"]').waitFor({ timeout: 15000 });
     assert(true, 'removed player sees "Je bent verwijderd"');
     await shot(D.page, '83-multi-player-removed');
@@ -298,7 +298,7 @@ export default async function run() {
         await p.getByTestId('answer-lock').click();
         await p.locator('[data-testid="answer-state"][data-state="locked"]').waitFor();
       }
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await waitView(A, 'revealed');
       assert((await A.getByTestId('my-result').getAttribute('data-correct')) === 'true', `tijdlijn round ${r}: Anouk right`);
       if (r === 1) await shot(A, '85-multi-player-timeline-revealed');
@@ -317,7 +317,7 @@ export default async function run() {
     assert((await view(A)).game.mine.timeline.length === 1, 'Nog een potje: same players, new timeline of 1 card');
 
     // ---------- host plays along ----------
-    await H.getByTestId('host-close').click();
+    await closeRoom(H);
     await A.locator('[data-testid="room-error"][data-code="closed"]').waitFor({ timeout: 15000 });
     assert(true, 'closing the room tells the players');
     await waitView(H, 'setup');
@@ -356,7 +356,7 @@ export default async function run() {
     await E.locator('[data-testid="room-player-0"][data-answered="true"]').waitFor();
     assert(true, 'host plays along: own panel, players see that the host answered');
     await bingoAnswer(E, { pass: true });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await H.locator('[data-testid="host-own"] [data-testid="my-result"]').waitFor();
     assert((await H.locator('[data-testid="host-own"] [data-testid="my-result"]').getAttribute('data-correct')) === 'true', 'host\'s own answer is judged like a player\'s');
     await shot(H, '89-multi-host-plays-revealed');

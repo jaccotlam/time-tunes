@@ -1,7 +1,8 @@
 import { loadDeck, activeDeckInfo } from '../deck.js';
 import { deckLineHtml } from './deckline.js';
 import { icons, logoSvg, wordmark, esc } from '../ui.js';
-import { usesServer, wakeServer } from '../multi/server-session.js';
+import { usesServer, wakeServer, storedServerHost } from '../multi/server-session.js';
+import { storedRoom } from '../multi/host-session.js';
 import { accountChipHtml, onLogInOut } from './account-bits.js';
 
 export const name = 'start';
@@ -25,6 +26,15 @@ function installHint(install) {
   return `<div class="hint" data-testid="install-hint">
     <p><strong>Tip:</strong> zet TimeTunesr op je beginscherm via het browsermenu (<em>Toevoegen aan startscherm</em> of <em>App installeren</em>). Dan start hij schermvullend.</p>
   </div>`;
+}
+
+/** A room this device still leads: one tap back to it. */
+function resumeRoomHtml() {
+  const code = (usesServer() ? storedServerHost() : storedRoom())?.code;
+  if (!code) return '';
+  return `<a class="resume-room" href="#/spelleider" data-testid="start-resume-room">
+    <span>Je kamer <b>${esc(code)}</b> staat nog open</span><span class="resume-room-go">Terug naar de kamer</span>
+  </a>`;
 }
 
 // Local icons (kept here so ui.js stays untouched).
@@ -54,6 +64,7 @@ export function render(root, { install }) {
         <p class="tagline">Luister. Raad het jaar. Speel samen.</p>
       </div>
     </header>
+    ${resumeRoomHtml()}
     <nav class="modes" aria-label="Hoofdmenu">
       <section class="mode mode-cards" data-testid="mode-cards" aria-labelledby="mode-cards-title">
         <h2 class="mode-title" id="mode-cards-title">${cardsIcon}<span>Met kaartjes</span><small>geprinte kaarten met QR-code</small></h2>

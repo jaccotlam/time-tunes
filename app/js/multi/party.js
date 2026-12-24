@@ -39,6 +39,8 @@ export const REACT_ROOM_WINDOW_MS = 2000;
 /** A joker for every streak of 3, 6, 9 ... right answers; at most this many in hand. */
 export const JOKER_EVERY = 3;
 export const JOKER_CAP = 2;
+/** The "troostvakje": every 5th, 10th ... "Weet ik niet" of a game gives a free square. */
+export const PASS_GIFT_EVERY = 5;
 /** A streak shows from this length on ("🔥2"). */
 export const STREAK_SHOWN = 2;
 

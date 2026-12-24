@@ -2,7 +2,7 @@
 // playlist to the server at the start, and every song of the game comes from it.
 import { startServer, launch, assert } from './helpers.mjs';
 import { TRACKS } from './playlist-fixture.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 
 export default async function run() {
   const rooms = await startRoomServer();
@@ -30,7 +30,7 @@ export default async function run() {
       assert(ids.has(song.itunesId) && titles.has(song.title), `round ${round}: "${song.title}" comes from the own playlist`);
       const v = await a.page.evaluate(() => window.__ttRoom.session.view);
       assert(v.game.mine.timeline.every((c) => titles.has(c.title)), `round ${round}: the player's timeline holds only playlist songs`);
-      await host.page.getByTestId('room-reveal').click();
+      await reveal(host.page);
       await host.page.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
       await host.page.getByTestId('room-next').click();
     }

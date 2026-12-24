@@ -2,6 +2,7 @@
 // localStorage so a reload restores the same room code and stand, talks to the players
 // through the transport and sends every player only their own view (protocol.js).
 import * as G from './game.js';
+import { makeUndo, undoInfo, canUndo, applyUndo } from './undo.js';
 import { viewFor, parseMessage, versionError, PROTOCOL_VERSION } from './protocol.js';
 import { makeFreshCode, isValidCode } from './code.js';
 import { createHostTransport } from './transport.js';
@@ -38,6 +39,7 @@ export function createHostSession() {
   let takenTimer = 0;
   let pending = false;
   let destroyed = false;
+  let back = null; // the leader's last step (undo.js): this page's memory only
 
   const hostId = () => {
     let id = store.get(HOST_ID_KEY, null);
@@ -114,7 +116,9 @@ export function createHostSession() {
       const pid = typeof m.playerId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(m.playerId) ? m.playerId : null;
       if (!pid || G.findPlayer(room, pid)?.host) { transport.send(connId, { t: 'error', code: 'bad', message: 'Onbekende speler.' }); return; }
       try {
+        const known = !!G.findPlayer(room, pid);
         room = G.addPlayer(room, { id: pid, name: m.name });
+        if (!known) back = null; // other players than before the last step
       } catch (e) {
         transport.send(connId, { t: 'error', code: e.code || 'bad', message: e.message });
         setTimeout(() => transport?.drop(connId), 300);
@@ -147,6 +151,7 @@ export function createHostSession() {
       // leaving by choice: gone from the room, but may join again later
       room = G.removePlayer(room, c.pid);
       room = { ...room, removed: room.removed.filter((id) => id !== c.pid) };
+      back = null;
       c.pid = null;
       transport.drop(connId);
       conns.delete(connId);
@@ -236,6 +241,7 @@ export function createHostSession() {
     },
     create({ hostPlays = false, hostName = '' } = {}) {
       fresh = true;
+      back = null;
       room = G.createRoom({
         code: makeFreshCode(tried),
         host: hostPlays ? { id: hostId(), name: hostName || 'Spelleider' } : null,
@@ -245,7 +251,10 @@ export function createHostSession() {
       openTransport();
     },
     setSettings(patch) {
+      const before = room;
       room = G.setSettings(room, noQuiz(patch));
+      const rules = (r) => JSON.stringify(Object.entries(r.settings).filter(([k]) => !G.LIVE_SETTINGS.includes(k)));
+      if (rules(room) !== rules(before)) back = null;
       store.set('timetunesr.multiSettings.v1', room.settings);
       changed();
     },
@@ -255,7 +264,9 @@ export function createHostSession() {
       // this phone is the room: the songs it played in earlier games come last (played.js)
       const deckId = activeDeckId();
       const history = Number.isInteger(fixed) ? null : played.historyFor(deckId);
+      const before = room;
       room = room.phase === 'won' ? G.playAgain(room, { cards, seed, history }) : G.startGame(room, { cards, seed, history });
+      back = makeUndo(before, before.phase === 'won' ? 'again' : 'start', Date.now());
       played.startedGame(deckId);
       changed();
     },
@@ -263,13 +274,36 @@ export function createHostSession() {
       room = G.submitAnswer(room, api.hostPlayerId, answer);
       changed();
     },
-    reveal() { room = G.reveal(room); changed(); },
-    override(pid) { room = G.overrideResult(room, pid); changed(); },
-    next() { room = G.nextRound(room); changed(); },
-    toLobby() { room = G.backToLobby(room); changed(); },
+    reveal() { room = G.reveal(room); back = null; changed(); },
+    override(pid) { room = G.overrideResult(room, pid); back = null; changed(); },
+    next() {
+      const before = room;
+      room = G.nextRound(room);
+      back = makeUndo(before, 'next', Date.now());
+      changed();
+    },
+    toLobby() {
+      const before = room;
+      if (before.phase === 'lobby') return; // a second tap keeps the way back
+      room = G.backToLobby(room);
+      back = makeUndo(before, 'lobby', Date.now());
+      changed();
+    },
+    /** Of the optional additions of a room server, this session only has going back a step. */
+    supports: (f) => f === 'undo',
+    serverNow: () => Date.now(),
+    /** The step the leader can still go back on (see the server session), or null. */
+    undoInfo() { return back && canUndo(back, room, Date.now()) ? undoInfo(back, Date.now()) : null; },
+    undo() {
+      if (!back) return;
+      room = applyUndo(back, room, Date.now());
+      back = null;
+      changed();
+    },
     remove(pid) {
       const connId = connFor(pid);
       room = G.removePlayer(room, pid);
+      back = null;
       if (connId) {
         transport.send(connId, { t: 'error', code: 'removed', message: 'De spelleider heeft je uit de kamer gehaald.' });
         conns.get(connId).pid = null;
@@ -286,6 +320,7 @@ export function createHostSession() {
       transport = null;
       setTimeout(() => t?.destroy(), 300);
       room = null;
+      back = null;
       store.remove(HOST_KEY);
       status = 'closed';
       emit();

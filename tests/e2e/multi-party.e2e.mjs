@@ -20,7 +20,7 @@
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { bestSquare, LINES } from '../../app/js/multi/disco.js';
 import { artistVerdict, titleVerdict } from '../../app/js/multi/match.js';
@@ -780,7 +780,7 @@ async function discoGame(browser, rooms, server) {
     if (!S.base) S.base = Object.fromEntries((await pview(A)).game.disco.progress.map((p) => [p.id, { streak: p.streak, jokers: p.jokers }]));
 
     // ----- reveal -----
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     for (const n of NAMES) await P[n].page.waitForFunction((r) => { const v = window.__ttRoom.session.view; return v.phase === 'revealed' && v.game.round === r; }, round, { timeout: 15000 });
     await D.waitForFunction((r) => { const v = window.__ttScreen.session.view; return v.phase === 'revealed' && v.game.round === r; }, round);
     // a doubt: the spelleider decides (Goed)
@@ -1197,7 +1197,7 @@ async function quickGame(R, max = 30) {
     const cat = (await hspec(H)).game.disco.cat;
     for (const n of NAMES) { await sendAnswer(P[n], answerOf(cat, song, 'right', round)); await P[n].page.waitForFunction(() => window.__ttRoom.session.view.game.answer != null); await sleep(60); }
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 15000 });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     for (const n of NAMES) await P[n].page.waitForFunction((r) => { const v = window.__ttRoom.session.view; return v.phase === 'revealed' && v.game.round === r; }, round, { timeout: 15000 });
     for (const n of NAMES) await stampFast(P[n], 'best');
     const stop = !!(await hspec(H)).game.disco.bingo;
@@ -1242,7 +1242,7 @@ async function otherGames(R, { fresh = false } = {}) {
   await H.locator('[data-testid="host-reaction"][data-emoji="🔥"]').first().waitFor({ state: 'attached', timeout: 8000 });
   assert(await B.page.locator('[data-testid="screen-reaction"], .rx').count() === 0, 'quiz: the reaction floats on the tv and the host tab, not on another phone');
   for (const n of ['Bram', 'Cas']) { await P[n].page.evaluate(() => window.__ttRoom.session.answer({ choice: 1 })); }
-  await H.getByTestId('room-reveal').click().catch(() => {});
+  await reveal(H).catch(() => {});
   for (const n of NAMES) await P[n].page.waitForFunction(() => window.__ttRoom.session.view.phase === 'revealed', null, { timeout: 30000 });
   await sleep(500);
   await avatarsOn(A.page, 'quiz, phone (after the reveal)');
@@ -1271,7 +1271,7 @@ async function otherGames(R, { fresh = false } = {}) {
   await avatarsOn(H, 'bingo, host (answering)');
   for (const n of ['Bram', 'Cas']) await P[n].page.evaluate(() => window.__ttRoom.session.answer({ pass: true }));
   await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 15000 });
-  await H.getByTestId('room-reveal').click();
+  await reveal(H);
   for (const n of NAMES) await P[n].page.waitForFunction(() => window.__ttRoom.session.view.phase === 'revealed', null, { timeout: 15000 });
   await sleep(500);
   await avatarsOn(D, 'bingo, tv (after the reveal)');

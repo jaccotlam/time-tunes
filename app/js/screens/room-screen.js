@@ -133,7 +133,7 @@ function discoAnswersHtml(v, { flash = true } = {}) {
     let note = '';
     let stamp = '';
     if (vd === 'doubt') note = 'de spelleider beslist…';
-    else if (vd === 'right') {
+    else if (vd === 'right' || r.gift) {
       const cs = chip.get(r.id);
       stamp = r.noSquare && cs !== 'placed' ? 'nosquare' : cs === 'placed' || r.stamped != null ? 'stamped' : cs === 'choosing' ? 'choosing' : cs === 'away' ? 'away' : '';
       note = { nosquare: 'geen vakje meer', stamped: 'fiche gelegd ✓', choosing: 'kiest nog…', away: 'weg: automatisch' }[stamp] || '';
@@ -144,7 +144,7 @@ function discoAnswersHtml(v, { flash = true } = {}) {
       <span class="sr-icon" aria-hidden="true">${icon}</span>
       <span class="sr-name">${avatarHtml(r, { cls: 'sr-av' })}<span class="sr-name-t">${esc(r.name)}</span>${resultMarks(r)}</span>
       <span class="sr-answer">${esc(resultWords(r))}</span>
-      <span class="sr-verdict">${VERDICT_WORD[vd]}${judged ? ' <small>door de spelleider</small>' : ''}${note ? `<small class="sr-note">${esc(note)}</small>` : ''}</span>
+      <span class="sr-verdict">${VERDICT_WORD[vd]}${judged ? ' <small>door de spelleider</small>' : ''}${r.gift ? '<small class="sr-gift" data-testid="gift-mark">🎁 troostvakje</small>' : ''}${note ? `<small class="sr-note">${esc(note)}</small>` : ''}</span>
     </li>`;
   }).join('');
   const sum = chipSummary(d);

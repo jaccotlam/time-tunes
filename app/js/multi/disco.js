@@ -255,13 +255,16 @@ export function goalCells(marks, win) {
   return [...new Set(completeLines(marks).flat())].sort((a, b) => a - b);
 }
 
-/** Open squares of a category on a card. */
-export const openSquares = (card, marks, cat) => card.map((k, i) => i).filter((i) => card[i] === cat && marks[i] == null);
+/** Instead of a category: every colour (the "troostvakje"). */
+export const ANY_CAT = '*';
+/** Open squares of a category (or of ANY_CAT) on a card; the star is never one of them. */
+export const openSquares = (card, marks, cat) => card.map((k, i) => i)
+  .filter((i) => marks[i] == null && (cat === ANY_CAT ? card[i] !== CENTER_KEY : card[i] === cat));
 
 /**
  * The square that helps most towards the goal, deterministic: the one that completes the
  * most lines, then the one in the fullest line, then the most progress over its lines,
- * then the lowest index. Null when no square of the category is open.
+ * then the lowest index. `cat` may be ANY_CAT. Null when no such square is open.
  */
 export function bestSquare(card, marks, cat, win = DEFAULT_WIN) {
   const open = openSquares(card, marks, cat);

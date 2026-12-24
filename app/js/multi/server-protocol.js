@@ -13,10 +13,12 @@
 //                                 next {}, lobby {}, remove {pid},
 //                                 playing {round} (Quiz: the song plays, the thinking time starts)
 //                                 judge {pid, ok} (Discobingo: Goed / Fout on a doubt, or on any answer)
+//                                 undo {id} (go back one step, see below)
 //                    owner or leader: close {}
 //                    lead {} (take the lead: the owner always, a player when the leader is away)
 //   server -> phone: welcome {v, id, token, code}, state {view, meta, lead?}, error {code, message},
-//                    backup {snap} (owner only: copy of the room for a server restart)
+//                    backup {snap} (owner only: copy of the room for a server restart),
+//                    note {message} (a short message to show, see below)
 // Plain-text "ping" / "pong" keep the connection (and a sleeping host) awake.
 // meta.now is the server's clock (ms): the phones show the Quiz countdown in server time.
 // The state's meta has `mix` {total, preview, sure, contributors, mine}: counts only, never titles.
@@ -47,6 +49,22 @@
 //   emoji, at} to the displays and the leader only (an older app ignores the unknown type).
 //   Refused reactions are dropped silently. A new app must not send avatar / react to a server
 //   without the 'party' feature: that one answers 'bad'.
+//
+// Going back a step (optional addition within version 6; /health `features` lists 'undo'):
+//   after start, next (also Automodus' own), continue, finish and lobby (from a game or its winner screen) the
+//   leader's meta has `undo` {id, what, round, phase, until, ms} (undo.js; round / phase of the
+//   room it goes back to, until in server time); nobody else gets it. undo {id} restores that
+//   room and the played history; the players and displays get note {message} (an older app
+//   ignores it), too late or a wrong id gets error 'undo'. The step is kept in memory only: a
+//   restarted or hibernated server refuses. reveal, next, continue and finish may carry `round`:
+//   one that does not fit the running round and phase (a double or late tap) is ignored without
+//   an error. hold {round} after the reveal keeps Automodus from starting the next song. A new
+//   app must not send undo to a server without the feature: that one answers 'bad'.
+//
+// The "troostvakje" (optional addition within version 6, no new messages): every 5th "weet ik
+//   niet" of a game lets that player stamp one open square of any colour after that reveal. The
+//   own view has game.mine.passes {count, every, left} and, in that round, game.disco.gift;
+//   reveal.results[] has `gift`. An older app ignores them and the chip is laid automatically.
 //
 // "Mix van de groep" from playlists (optional addition within version 5; /health `features`
 //   lists 'mix-lists'): a mix-add track may carry an `isrc` instead of a `spotifyId`; such a
@@ -95,7 +113,9 @@ export const MIX_LISTS_FEATURE = 'mix-lists';
 export const LINKS_FEATURE = 'links';
 /** Discobingo "Automodus" (settings.autoPlay, also during a game; view.game.disco.nextAt). */
 export const AUTOPLAY_FEATURE = 'autoplay';
-export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE, AUTOPLAY_FEATURE];
+/** Going back a step (undo {id}), `round` on the leader's moves and "Wacht" after the reveal (see above). */
+export const UNDO_FEATURE = 'undo';
+export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE, AUTOPLAY_FEATURE, UNDO_FEATURE];
 /** How the leader's phone plays the music (meta.play): a guest's phone needs a fragment for every song only with 'preview'. */
 export const PLAY_SOURCES = ['spotify', 'preview'];
 /**
@@ -116,9 +136,9 @@ export const CLIENT_PING_MS = 10000;
 /** Nothing heard for this long: the connection is dead. */
 export const STALE_MS = 25000;
 
-const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'close', 'lead', 'playing', 'mix-add', 'mix-clear', 'stamp', 'judge', 'avatar', 'react', 'hold', 'continue', 'finish', 'links', 'link'];
-const SERVER_TYPES = ['welcome', 'state', 'error', 'backup', 'react'];
-export const LEADER_TYPES = ['settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'playing', 'judge', 'hold', 'continue', 'finish'];
+const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'close', 'lead', 'playing', 'mix-add', 'mix-clear', 'stamp', 'judge', 'avatar', 'react', 'hold', 'continue', 'finish', 'links', 'link', 'undo'];
+const SERVER_TYPES = ['welcome', 'state', 'error', 'backup', 'react', 'note'];
+export const LEADER_TYPES = ['settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'playing', 'judge', 'hold', 'continue', 'finish', 'undo'];
 
 export const ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
 export const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;

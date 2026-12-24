@@ -1,0 +1,49 @@
+/* Discobingo, the spelleider: throwing the disco ball (swipe-spin.js). */
+
+/* ---------- the button ---------- */
+[data-testid="room-next"][data-state="spin"] { touch-action: pan-y; }
+.swipe-label { display: flex; flex-direction: column; align-items: center; line-height: 1.2; white-space: nowrap; }
+.swipe-hint { display: none; font-style: normal; font-weight: 600; font-size: .78rem; opacity: .72; }
+.btn .swipe-ico { width: 2.1rem; height: 1.5rem; flex: none; }
+@media (pointer: coarse) {
+  .swipe-hint { display: block; }
+  .swipe-hint::after { content: 'tik of veeg'; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .swipe-hint { display: block; }
+  .swipe-hint::after { content: 'klik, of gooi de bal'; }
+}
+
+/* ---------- the ball in the strip ---------- */
+.screen-room-host.view-revealed .disco-ball-box { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; position: relative; }
+.disco-ball-box.is-grabbable { cursor: grab; filter: brightness(1.25) drop-shadow(0 0 12px rgba(255, 198, 73, .65)); }
+.disco-ball-box.is-grabbing { cursor: grabbing; }
+.disco-ball-box.is-bump { animation: swipe-bump .42s ease-out; }
+.disco-ball-box.is-away { visibility: hidden; }
+@keyframes swipe-bump { 25% { transform: translateX(-7px) rotate(-7deg); } 55% { transform: translateX(6px) rotate(6deg); } 80% { transform: translateX(-2px); } }
+.swipe-spin-tip {
+  position: fixed; z-index: 40; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  padding: 4px 11px; border-radius: 999px; background: var(--mustard); color: var(--ink); font-weight: 700; font-size: .85rem;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .4);
+}
+
+/* ---------- the big ball over the screen ---------- */
+body.tt-swiping { user-select: none; -webkit-user-select: none; }
+.swipe-spin { position: fixed; inset: 0; z-index: 40; overflow: hidden; touch-action: none; cursor: grabbing; }
+.swipe-spin.is-leaving { pointer-events: none; }
+.swipe-spin-dim { position: absolute; inset: 0; opacity: 0; transition: opacity .18s ease; background: radial-gradient(circle at 50% 64%, rgba(20, 8, 34, .9), rgba(10, 4, 20, .78) 75%); }
+.swipe-spin.is-on .swipe-spin-dim { opacity: 1; }
+.swipe-spin-ball { position: absolute; transform-origin: 50% 54.5%; will-change: transform, opacity; }
+.swipe-spin-text {
+  position: absolute; width: 300px; margin: 0; text-align: center; font-weight: 800; font-size: 1.45rem; color: var(--text);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, .8); opacity: 0; transition: opacity .18s ease, transform .15s ease, color .15s ease;
+}
+.swipe-spin.is-on .swipe-spin-text { opacity: 1; }
+.swipe-spin.is-ready .swipe-spin-text { color: var(--mustard); transform: scale(1.18); }
+.swipe-spin.is-gone { opacity: 0; transition: opacity .2s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-spin-dim, .swipe-spin-text, .swipe-spin.is-gone { transition: none; }
+  .swipe-spin.is-ready .swipe-spin-text { transform: none; }
+  .disco-ball-box.is-bump { animation: none; }
+}

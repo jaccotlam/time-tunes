@@ -20,7 +20,7 @@
 // used through their UI. Deterministic: seed 7 (timetunesr.multiSeed.v1), a generated playlist.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { bestSquare } from '../../app/js/multi/disco.js';
 import { artistVerdict, titleVerdict } from '../../app/js/multi/match.js';
@@ -433,7 +433,7 @@ async function mainGame(browser, rooms, server) {
     await assertDomClean(D, forb, `round ${round}`);
 
     // ----- reveal -----
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitDisplayRound(D, round, 'revealed');
     const sg = D.getByTestId('screen-song');
     await sg.waitFor();
@@ -726,7 +726,7 @@ async function bingoOnDisplay(browser, rooms, server) {
   assert(await D.getByTestId('screen-status').count() === 0, 'server restarted and restored by the spelleider: the display is back in the same round with both answers');
 
   // ----- reveal -----
-  await H.getByTestId('room-reveal').click();
+  await reveal(H);
   await waitDisplayRound(D, 1, 'revealed');
   const sg = (await D.getByTestId('screen-song').textContent()).replace(/\s+/g, ' ');
   assert(sg.includes(song.title) && sg.includes(song.artist) && sg.includes(String(song.year)), 'Bingo reveal: the song on the display');

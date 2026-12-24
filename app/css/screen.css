@@ -306,6 +306,7 @@ html.tt-screen #toast { font-size: 1rem; }
 .sr.is-wrong .sr-verdict { color: #ff9a9a; }
 .sr.is-doubt .sr-verdict { color: var(--mustard); }
 .sr.is-doubt .sr-note { color: #ffe3a3; font-weight: 800; }
+.sr-verdict small.sr-gift { color: var(--mustard); font-weight: 800; }
 .sa-foot { display: flex; align-items: center; gap: .6rem; font-size: 1.15rem; color: var(--muted); min-height: 1.5em; }
 .sa-foot b { color: var(--text); }
 .sa-foot .ico { width: 1.3em; height: 1.3em; color: var(--mustard); flex: none; }
