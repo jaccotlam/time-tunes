@@ -6,7 +6,7 @@ import {
   CATEGORY_KEYS, CENTER, CENTER_KEY, LINES, generateDiscoCard, isValidCard, uniqueDiscoCard, discoSignature,
   freshMarks, completeLines, reachedGoal, goalCells, stampedCount, bestSquare, openSquares, lateMarks, bestLineCount,
   drawCategory, freshBag, yearRight, exactRight, normalizeWin, FREE_MARK, MAX_SAME_PER_LINE, CATEGORIES, nextGoals,
-  AUTO_REVEAL_MS, OLD_CATEGORY_KEYS, CLASSIC_KEYS,
+  AUTO_REVEAL_MS, OLD_CATEGORY_KEYS, CLASSIC_KEYS, DEFAULT_CATS,
 } from '../../app/js/multi/disco.js';
 import { seededRandom } from '../../app/js/logic.js';
 
@@ -167,4 +167,66 @@ test('zak: alleen de vorige is bruikbaar -> toch die; niets bruikbaar -> toch ee
   const any = drawCategory(st, 1, () => false);
   assert.ok(CATEGORY_KEYS.includes(any.cat));
   assert.notEqual(any.cat, 'title', 'zonder bruikbare categorie nog steeds geen herhaling');
+});
+
+/* ---------- variety in the bag: the category stays a surprise, the rounds differ ---------- */
+
+const kindOf = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.kind]));
+function drawFor(cats, n, seed, state = freshBag()) {
+  const out = [];
+  for (let i = 0; i < n; i++) { const r = drawCategory(state, seed, () => true, cats); out.push(r.cat); state = r.state; }
+  return { out, state };
+}
+/** No category again with fewer than `gap` rounds in between, no three of a kind, balanced after every full bag. */
+function assertVaried(out, cats, gap, label) {
+  for (let i = 0; i < out.length; i++) {
+    assert.ok(!out.slice(Math.max(0, i - gap), i).includes(out[i]), `${label}: te snel terug bij ronde ${i + 1} ${out}`);
+    if (i >= 2) assert.ok(!(kindOf[out[i]] === kindOf[out[i - 1]] && kindOf[out[i]] === kindOf[out[i - 2]]), `${label}: drie van een soort bij ronde ${i + 1} ${out}`);
+  }
+  for (let k = cats.length; k <= out.length; k += cats.length) {
+    for (const c of cats) assert.equal(out.slice(0, k).filter((x) => x === c).length, k / cats.length, `${label} na ${k}: ${c}`);
+  }
+}
+
+test('zak: vijf standaardcategorieën: minstens 2 rondes ertussen, nooit 3 van een soort of 2 jaartallen typen achter elkaar, toch verrassend', () => {
+  const sequences = new Set();
+  const first = {};
+  for (let seed = 1; seed <= 500; seed++) {
+    const { out } = drawFor(DEFAULT_CATS, 30, seed);
+    assertVaried(out, DEFAULT_CATS, 2, `seed ${seed}`);
+    for (let i = 1; i < out.length; i++) assert.ok(!(kindOf[out[i]] === 'year' && kindOf[out[i - 1]] === 'year'), `seed ${seed}: twee jaartallen ${out}`);
+    sequences.add(out.join());
+    first[out[0]] = (first[out[0]] || 0) + 1;
+  }
+  assert.ok(sequences.size > 490, `veel verschillende volgordes: ${sequences.size}`);
+  for (const c of DEFAULT_CATS) assert.ok(first[c] > 70 && first[c] < 130, `eerste ronde eerlijk verdeeld: ${JSON.stringify(first)}`);
+});
+
+test('zak: alle tien: minstens 4 rondes ertussen, nooit 3 van een soort', () => {
+  // the retry limit could in theory leave a rare clash in; none of these seeds has one
+  for (let seed = 1; seed <= 100; seed++) assertVaried(drawFor(CATEGORY_KEYS, 40, seed).out, CATEGORY_KEYS, 4, `seed ${seed}`);
+});
+
+test('zak: 2, 3 en 4 categorieën: in balans en nooit twee keer achter elkaar', () => {
+  for (const cats of [['exact', 'year'], ['exact', 'title'], ['exact', 'year', 'year5'], ['artist', 'decade', 'parity'], CLASSIC_KEYS]) {
+    for (let seed = 1; seed <= 100; seed++) {
+      const { out } = drawFor(cats, cats.length * 6, seed);
+      for (let i = 1; i < out.length; i++) assert.notEqual(out[i], out[i - 1], `${cats} seed ${seed}`);
+      for (const c of cats) assert.equal(out.filter((x) => x === c).length, 6, `${cats} seed ${seed}`);
+    }
+  }
+});
+
+test('zak: een opgeslagen spel zonder (of met een kapotte) "recent" speelt gewoon door', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const played = drawFor(DEFAULT_CATS, 7, seed).state;
+    const { recent: _r, ...stored } = played;
+    for (const state of [stored, { ...stored, recent: 'kapot' }, { ...stored, recent: [null, 'genre', 5] }]) {
+      const r = drawCategory(state, seed, () => true, DEFAULT_CATS);
+      assert.notEqual(r.cat, played.last, `seed ${seed}`);
+      assert.deepEqual(r.state.recent, [played.last, r.cat], 'valt terug op de vorige');
+    }
+  }
+  assert.deepEqual(freshBag().recent, []);
+  assert.equal(drawFor(DEFAULT_CATS, 12, 3).state.recent.length, 4, 'hooguit vier onthouden');
 });

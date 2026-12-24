@@ -197,6 +197,38 @@ test('vóór of na: het jaartal komt uit de seed en de ronde, 1–4 jaar ervoor 
   assert.ok(Number.isInteger(a.game.disco.pivot));
 });
 
+test('vóór of na in een heel spel: allebei even vaak goed, nooit 3 keer achter elkaar hetzelfde antwoord', () => {
+  const patterns = new Set();
+  for (let seed = 1; seed <= 25; seed++) {
+    let r = room(['pivot', 'parity'], ['Anouk'], seed);
+    const sides = [];
+    for (let i = 0; i < 30; i++) {
+      if (r.game.disco.cat === 'pivot') sides.push(songOf(r).year < r.game.disco.pivot ? 'before' : 'later');
+      r = nextRound(reveal(r), { now: Date.UTC(2026, 10, 29) + i });
+    }
+    const n = sides.length - (sides.length % 4);
+    assert.ok(n >= 12, `seed ${seed}: genoeg rondes`);
+    assert.equal(sides.slice(0, n).filter((x) => x === 'before').length, n / 2, `seed ${seed}: ${sides}`);
+    for (let i = 2; i < sides.length; i++) assert.ok(!(sides[i] === sides[i - 1] && sides[i] === sides[i - 2]), `seed ${seed}: ${sides}`);
+    patterns.add(sides.join());
+  }
+  assert.ok(patterns.size > 20, `blijft een verrassing: ${patterns.size}`);
+  // a game stored without the counter goes on and starts counting
+  let r = until(room(['pivot', 'parity'], ['Anouk'], 2), 'pivot');
+  const { pivots: _p, recent: _r, ...stored } = r.game.disco;
+  r = { ...r, game: { ...r.game, disco: stored } };
+  assert.ok(isValidRoom(r));
+  r = nextRound(reveal(r), { now: 5 });
+  r = until(r, 'pivot');
+  assert.equal(r.game.disco.pivots, 1);
+  // the side can be chosen by the caller, the rule "never after this year" stays
+  for (let seed = 1; seed <= 50; seed++) {
+    assert.ok(pivotYear(seed, 3, 1990, 2026, true) > 1990);
+    assert.ok(pivotYear(seed, 3, 1990, 2026, false) <= 1990);
+    assert.ok(pivotYear(seed, 3, 2026, 2026, true) <= 2026);
+  }
+});
+
 test('in het spel: knopantwoorden zijn nooit twijfel; de spelleider kan ze toch omdraaien; de beschrijving', () => {
   const now = Date.UTC(2026, 10, 29);
   for (const cat of ['decade', 'pivot', 'order', 'words', 'parity']) {

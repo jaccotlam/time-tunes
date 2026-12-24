@@ -58,6 +58,8 @@ test('te klein deck: alleen jaarvragen', () => {
   assert.ok(!types.includes('artist'));
   const mix = questionTypes('mix', 9, quizTypesFor(deck), seededRandom(2));
   for (const t of ['year', 'artist', 'title']) assert.equal(mix.filter((x) => x === t).length, 3, 'mix: om de beurt');
+  assert.ok(questionTypes('artist', 5, quizTypesFor(deck), seededRandom(1)).every((t) => t === 'artist'), 'vaste soort blijft');
+  assert.ok(questionTypes('artist', 5, quizTypesFor(small), seededRandom(1)).every((t) => t === 'year'), 'niet toegestaan = jaar');
   assert.deepEqual(normalizeQuizSettings({ questions: 7, qtype: 'x', think: 99 }), { questions: 10, qtype: 'mix', think: 20 });
 });
 
@@ -152,4 +154,92 @@ test('quiz met weinig nummers en gelijke winst', () => {
   }
   assert.equal(r.phase, 'won');
   assert.deepEqual(r.game.winners.sort(), ['a', 'b'], 'gedeelde winst');
+});
+
+// Balance over many seeds: whole quizzes, question by question.
+const older = Array.from({ length: 60 }, (_, i) => ({ id: `o${i}`, year: 1950 + (i % 50), title: `Nummer ${i}`, artist: `Zanger ${i}` }));
+
+/** Plays a whole quiz without answers and returns the questions in order. */
+function playQuiz(cards, seed, settings = {}, change = (r) => r) {
+  let r = change(G.startGame(quizRoom(['a'], { questions: 15, ...settings }), { cards, seed, now: 0 }));
+  const out = [];
+  while (r.phase === 'answering') {
+    out.push({ ...r.game.quiz.q, song: r.game.songs[r.game.current] });
+    r = G.nextRound(G.reveal(r, { now: 1 }), { now: 2 });
+  }
+  return out;
+}
+
+/** True when some value comes `n` times in a row. */
+const inARow = (list, n) => list.some((_, i) => i >= n - 1 && list.slice(i - n + 1, i + 1).every((x) => x === list[i]));
+
+test('plek van het goede antwoord: A t/m D ongeveer even vaak (ook bij jaarvragen), nooit drie keer achter elkaar', () => {
+  const all = [0, 0, 0, 0];
+  const years = [0, 0, 0, 0];
+  for (let seed = 1; seed <= 150; seed++) {
+    const qs = playQuiz(older, seed);
+    assert.equal(qs.length, 15);
+    for (const q of qs) {
+      assert.equal(q.options[q.answer], String(q.type === 'year' ? q.song.year : q.song[q.type]));
+      all[q.answer]++;
+      if (q.type === 'year') years[q.answer]++;
+    }
+    assert.ok(!inARow(qs.map((q) => q.answer), 3), `seed ${seed}`);
+  }
+  for (const counts of [all, years]) {
+    const sum = counts.reduce((a, b) => a + b);
+    assert.ok(counts.every((n) => n / sum > 0.2 && n / sum < 0.3), `verdeling ${counts}`);
+  }
+});
+
+test('soort vraag: in mix nooit twee keer dezelfde achter elkaar; met twee soorten om en om', () => {
+  const oneArtist = older.map((c) => ({ ...c, artist: 'Een' }));
+  for (let seed = 1; seed <= 100; seed++) {
+    assert.ok(!inARow(playQuiz(older, seed).map((q) => q.type), 2), `seed ${seed}`);
+    const types = playQuiz(oneArtist, seed).map((q) => q.type);
+    assert.deepEqual([...new Set(types)].sort(), ['title', 'year']);
+    assert.ok(!inARow(types, 2), `om en om, seed ${seed}`);
+  }
+});
+
+// enough songs of every period: no need to reach for one that was shown already
+const large = Array.from({ length: 200 }, (_, i) => ({ id: `l${i}`, year: 1970 + (i % 20), title: `Plaat ${i}`, artist: `Band ${i}` }));
+
+test('foute antwoorden komen in een groot deck niet terug; een klein deck geeft nog steeds vier verschillende', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    for (const type of ['artist', 'title']) {
+      const seen = new Set();
+      for (const q of playQuiz(large, seed, { qtype: type })) {
+        // the right one neither: else an option seen before would be the right one
+        for (const o of q.options) assert.ok(!seen.has(o), `${o} opnieuw, seed ${seed}`);
+        for (const o of q.options) seen.add(o);
+      }
+    }
+    for (const size of [4, 10]) {
+      const qs = playQuiz(older.slice(0, size), seed);
+      assert.equal(qs.length, size);
+      for (const q of qs) assert.equal(new Set(q.options).size, 4);
+    }
+  }
+});
+
+test('nummer van dit jaar: geen jaar in de toekomst, welke plek ook gevraagd is', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    for (const slot of [0, 1, 2, 3, undefined]) {
+      const opts = yearOptions(2026, seededRandom(seed), 2026, slot);
+      assert.equal(new Set(opts).size, 4);
+      assert.equal(opts[3], 2026, 'geen later jaar: het goede staat achteraan');
+    }
+    for (const slot of [0, 1, 2, 3]) assert.equal(yearOptions(1984, seededRandom(seed), 2026, slot).indexOf(1984), slot);
+  }
+});
+
+test('opgeslagen quiz zonder plekken en getoonde antwoorden speelt gewoon door', () => {
+  const strip = (r) => {
+    const { slots, shown, ...quiz } = r.game.quiz;
+    return { ...r, game: { ...r.game, quiz } };
+  };
+  const qs = playQuiz(older, 3, {}, strip);
+  assert.equal(qs.length, 15);
+  for (const q of qs) assert.equal(new Set(q.options).size, 4);
 });

@@ -10,13 +10,14 @@
 // share the win. Reuses the rules of logic.js and bingo.js.
 // The Quiz runs on a clock: its transitions take `now` (server time, ms).
 import { seededRandom, shuffle, isCorrectPlacement, correctSlots, DEFAULT_GOAL } from '../logic.js';
+import { balancedAt } from '../balance.js';
 import {
   generateCard, cardSignature, checkSquare, parseYearGuess, findBingo, markCount, bestLine,
   SQUARES, SIZES, DEFAULT_SIZE,
 } from '../bingo.js';
 import { matchArtist, matchTitle, artistVerdict, titleVerdict } from './match.js';
 import {
-  normalizeQuizSettings, quizTypesFor, questionTypes, makeQuestion, quizPoints, quizRanks, questionRand,
+  normalizeQuizSettings, quizTypesFor, questionTypes, answerSlots, optionKey, makeQuestion, quizPoints, quizRanks, questionRand,
   QUIZ_GRACE_MS, QUIZ_MIN_SONGS, LETTERS,
 } from './quiz.js';
 import {
@@ -26,7 +27,7 @@ import {
   nextGoals, AUTO_REVEAL_MS, AUTO_NEXT_MS, SPIN_MS, OLD_CATEGORY_KEYS,
   CLASSIC_KEYS, MIN_CATS, NEEDS_PREVIOUS, normalizeCats, isCatList, pivotYear, pickOptions, pickLabel, pickRight,
 } from './disco.js';
-import { orderSongs } from './order.js';
+import { orderSongs, dealStart } from './order.js';
 import { isAvatar, avatarFor, avatarOf, JOKER_EVERY, JOKER_CAP, freshStats, cleanStats, discoAwards } from './party.js';
 
 export const MAX_ROOM_PLAYERS = 12;
@@ -210,8 +211,12 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
   if (valid.length < room.players.length + 2) throw new GameError('deck', 'Er staan te weinig kaarten in het deck.');
   const rand = seededRandom(seed >>> 0);
   const songs = Object.fromEntries(valid.map((c) => [c.id, c]));
-  // random, the songs this room has not played yet first, artists spread (order.js)
-  const pile = orderSongs(valid.map((c) => c.id), songs, { rand, history });
+  // random, the songs this room has not played yet first, decades, artists and players spread
+  // (order.js); Tijdlijn also deals everybody a start card from the middle years
+  const ids = valid.map((c) => c.id);
+  const { start, pile } = kind === 'timeline'
+    ? dealStart(ids, songs, room.players.length, { rand, history })
+    : { start: [], pile: orderSongs(ids, songs, { rand, history }) };
   const per = {};
   if (kind === 'bingo') {
     const seen = new Set();
@@ -232,7 +237,7 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
       per[p.id] = { card, marks: freshMarks(), ...freshFun() };
     }
   } else {
-    for (const p of room.players) per[p.id] = { timeline: [pile.shift()] };
+    room.players.forEach((p, i) => { per[p.id] = { timeline: [start[i]] }; });
   }
   const game = {
     kind, seed: seed >>> 0, size: kind === 'disco' ? 5 : size, goal: kind === 'disco' ? null : goal, songs, pile, per,
@@ -246,6 +251,7 @@ export function startGame(room, { cards, seed = Date.now(), now = Date.now(), po
       stages: [], // goals already won: [{ win, winners: [ids], round }]
       ...freshBag(),
       cat: null, spunAt: null, choices: {},
+      pivots: 0, // how many Vóór of na rounds there were (balances their right answer)
       pivot: null, prevYear: null, // Vóór of na: the year in the question; Ouder of nieuwer: the previous song's year
       times: {}, seq: 0, judged: 0, fastest: null,
       placed: {}, placeSeq: 0, // the order in which chips were laid this round (who called bingo first)
@@ -283,9 +289,12 @@ function spinBall(g, now, next) {
   // (or after the newest song, with a clock that says otherwise)
   const year = Number(next.songs[next.current]?.year);
   const maxYear = Math.max(new Date(Number(now) || 0).getUTCFullYear() || 0, ...Object.values(g.songs).map((c) => Number(c.year) || 0));
-  const pivot = cat === 'pivot' ? pivotYear(g.seed, next.round, year, maxYear) : null;
+  // which side the song is on is shared out over the game's pivot rounds (never 3 alike in a row)
+  const pivots = Number.isInteger(g.disco.pivots) && g.disco.pivots > 0 ? g.disco.pivots : 0;
+  const before = () => balancedAt(['before', 'later'], pivots, g.seed ^ 0x2545f491, { copies: 2, maxRun: 2 }) === 'before';
+  const pivot = cat === 'pivot' ? pivotYear(g.seed, next.round, year, maxYear, before()) : null;
   return {
-    ...g.disco, bag: state.bag, last: state.last, fills: state.fills, drawn: state.drawn, cat, spunAt: now, choices: {}, times: {}, fastest: null,
+    ...g.disco, pivots: pivots + (cat === 'pivot' ? 1 : 0), bag: state.bag, recent: state.recent, last: state.last, fills: state.fills, drawn: state.drawn, cat, spunAt: now, choices: {}, times: {}, fastest: null,
     placed: {}, placeSeq: 0, autoAt: null, hold: false, nextAt: null, pivot, prevYear: cat === 'order' ? prevYear : null,
   };
 }
@@ -963,12 +972,14 @@ function startQuiz(room, valid, seed, now, pool = null, history = null) {
     : null;
   const available = quizTypesFor(others ? [...valid, ...others] : valid);
   const types = questionTypes(qtype, total, available, rand);
+  // where the right answer goes: a generator of its own, so the songs do not depend on it
+  const slots = answerSlots(total, seededRandom((seed ^ 0x2545f491) >>> 0));
   const per = Object.fromEntries(room.players.map((p) => [p.id, { score: 0, streak: 0, right: 0 }]));
   const game = {
     kind: 'quiz', seed: seed >>> 0, size: null, goal: null, songs, pile, per,
     round: 0, current: null, answers: {}, results: null, prev: null,
     roundWinners: [], winners: [], winLines: {}, endedBy: null, joins: 0,
-    quiz: { total, think, qtype, types, available, pool: others, q: null, openedAt: null, startedAt: null, deadline: null, ranks: null, prevRanks: null, counts: null },
+    quiz: { total, think, qtype, types, slots, shown: [], available, pool: others, q: null, openedAt: null, startedAt: null, deadline: null, ranks: null, prevRanks: null, counts: null },
   };
   return startQuizRound({ ...room, game, phase: 'answering' }, now);
 }
@@ -983,7 +994,13 @@ function startQuizRound(room, now) {
   const current = pile.shift();
   const round = g.round + 1;
   const type = g.quiz.types[round - 1] || 'year';
-  const q = makeQuestion(g.quiz.pool || Object.values(g.songs), g.songs[current], type, questionRand(g.seed, round));
+  // wrong options: rather no artist or title that was shown before (it can be crossed out), nor
+  // one that is still to come (seen twice would then mean right). A stored quiz may lack slots / shown
+  const before = g.quiz.shown || [];
+  const coming = pile.flatMap((id) => [optionKey('artist', g.songs[id].artist), optionKey('title', g.songs[id].title)]);
+  const q = makeQuestion(g.quiz.pool || Object.values(g.songs), g.songs[current], type, questionRand(g.seed, round), undefined,
+    { slot: g.quiz.slots?.[round - 1], avoid: new Set([...before, ...coming]) });
+  const shown = q.type === 'year' ? before : [...before, ...q.options.map((o) => optionKey(q.type, o))];
   const scores = quizScores(g);
   // places before this question (to show who climbs); nothing to climb while everybody is level
   const prevRanks = new Set(Object.values(scores)).size > 1 ? quizRanks(scores) : null;
@@ -992,7 +1009,7 @@ function startQuizRound(room, now) {
     phase: 'answering',
     game: {
       ...g, pile, current, round, answers: {}, results: null, prev: null, roundWinners: [], winLines: {},
-      quiz: { ...g.quiz, q, openedAt: now, startedAt: null, deadline: null, prevRanks, counts: null },
+      quiz: { ...g.quiz, q, shown, openedAt: now, startedAt: null, deadline: null, prevRanks, counts: null },
     },
   };
 }

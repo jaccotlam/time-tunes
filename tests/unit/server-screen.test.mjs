@@ -19,7 +19,7 @@ const settle = () => new Promise((r) => setTimeout(r, 80)); // core.mjs closes a
 const YEARS = Array.from({ length: 60 }, (_, i) => 1961 + i).filter((y) => y % 10 !== 0 && y % 10 !== 9);
 const cards = YEARS.slice(0, 36).map((year, i) => ({
   id: `c${String(i + 1).padStart(3, '0')}`, year, title: `Verborgen titel ${i + 1}`, artist: `Verborgen artiest ${i + 1}`,
-  previewUrl: `https://example.invalid/geheim-${i + 1}.m4a`, itunesId: 1000 + i,
+  previewUrl: `https://example.invalid/geheim-${i + 1}.m4a`, itunesId: 700000 + i, // never a score
 }));
 const PLAYERS = [['playerA1', 'Anouk'], ['playerB1', 'Bram'], ['playerC1', 'Cas']];
 

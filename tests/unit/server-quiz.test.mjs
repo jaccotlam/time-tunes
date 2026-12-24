@@ -117,6 +117,8 @@ test('quiz: het goede antwoord staat vóór de onthulling in geen enkel bericht 
         assert.ok(!/"answer":\d/.test(text), 'geen index van het goede antwoord');
       }
     }
+    // what is still to come (kinds, places of the right answers, options shown) stays on the server
+    for (const p of players) for (const text of p.raw) assert.ok(!/"(slots|shown|types)":/.test(text), 'niets over de volgende vragen');
     advance(1000);
     if (host.last('state').view.phase !== 'revealed') host.send({ t: 'reveal' });
     await flush();

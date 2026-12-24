@@ -188,7 +188,7 @@ test('vóór de onthulling: spelers zien niets van het nummer, alleen de muziekt
   }
   // no songs from the pile in the leader's messages either: only the running one
   const leaderText = JSON.stringify(host.msgs.filter((m) => m.t !== 'backup'));
-  const future = cards.filter((c) => c.id !== song.id && leaderText.includes(c.title));
+  const future = cards.filter((c) => c.id !== song.id && leaderText.includes(JSON.stringify(c.title))); // quoted: 'titel 1' is not 'titel 12'
   assert.equal(future.length, 0, 'geen toekomstige nummers naar de muziektelefoon');
   // answers and reveal
   const card = a.last('state').view.game.mine.card;

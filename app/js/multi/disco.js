@@ -345,14 +345,17 @@ export function decadeOf(year) {
  * Vóór of na: the year in the question, drawn per round from the game's seed: half the
  * rounds the song is older (the pivot 1 to 3 years after it), half it is of that year or later
  * (the pivot 0 to 4 years before it). Never after `maxYear` (this year: no pivot in the future;
- * then the song is "of that year or later").
+ * then the song is "of that year or later"). `before` (true: the song is older than the pivot)
+ * lets the caller share the two answers out over the rounds (the game does); without it the
+ * side is drawn from the seed too.
  */
-export function pivotYear(seed, round, year, maxYear = Infinity) {
+export function pivotYear(seed, round, year, maxYear = Infinity, before) {
   const y = Number(year);
   const rand = seededRandom(((seed >>> 0) ^ Math.imul((Number(round) || 0) + 1, 0x85ebca6b) ^ 0x7f4a7c15) >>> 0);
-  const before = rand() < 0.5;
+  const coin = rand() < 0.5; // always drawn, so the offsets do not depend on who picks the side
+  const older = typeof before === 'boolean' ? before : coin;
   const after = y + 1 + Math.floor(rand() * 3);
-  if (before && after <= maxYear) return after;
+  if (older && after <= maxYear) return after;
   return y - Math.floor(rand() * 5);
 }
 
@@ -428,26 +431,67 @@ export function pickTruth(cat, song, ctx = {}) {
 /* ---------- balanced choice of the category ---------- */
 
 /** The empty bag at the start of a game. */
-export const freshBag = () => ({ bag: [], last: null, fills: 0, drawn: 0 });
+export const freshBag = () => ({ bag: [], recent: [], last: null, fills: 0, drawn: 0 });
+
+const RECENT = 4; // how many drawn categories the bag remembers
+const TRIES = 200; // shuffles per refill in search of one without clashes (ten categories: about one in twenty is)
+
+/** The last drawn categories of this game, newest last (a game stored without them: only `last`). */
+function recentOf(state, cats) {
+  const list = Array.isArray(state.recent) ? state.recent.filter((k) => cats.includes(k)).slice(-RECENT) : [];
+  return list.length || !cats.includes(state.last) ? list : [state.last];
+}
+
+/**
+ * How badly category `k` fits after the categories `before` (newest last) in a game of `n`
+ * categories; 0 is no clash. Bad: the same category again (worst when it is right after
+ * itself) before about half of the others had a turn, or a third round in a row of one kind of
+ * answer. Milder, with enough categories to avoid it: two typed years in a row (exact, ±2 and
+ * ±5 feel alike).
+ */
+function clashCost(k, before, n) {
+  const gap = Math.max(1, Math.floor((n - 1) / 2));
+  const kind = categoryOf(k)?.kind;
+  const [a, b] = [before[before.length - 1], before[before.length - 2]].map((x) => categoryOf(x)?.kind);
+  let cost = 0;
+  if (before[before.length - 1] === k) cost += 1000;
+  else if (before.slice(-gap).includes(k)) cost += 100;
+  if (a === kind && b === kind) cost += 100;
+  if (n >= 5 && kind === 'year' && a === 'year') cost += 10;
+  return cost;
+}
 
 function refill(state, seed, cats) {
   const rand = seededRandom(((seed >>> 0) ^ Math.imul(state.fills + 1, 0x9e3779b1)) >>> 0);
-  const set = shuffle(cats, rand);
-  // never the same category twice in a row, also across a refill
-  if (set[0] === state.last && set.length > 1) [set[0], set[1]] = [set[1], set[0]];
-  return { ...state, bag: [...state.bag, ...set], fills: state.fills + 1 };
+  const before = [...recentOf(state, cats), ...state.bag];
+  // which one opens the set is drawn first, evenly among those that fit best (never the last
+  // one); else a category that is easier to place around would open more often than others
+  const opening = cats.map((k) => clashCost(k, before, cats.length));
+  const openers = cats.filter((_, i) => opening[i] === Math.min(...opening));
+  const lead = openers[Math.floor(rand() * openers.length)];
+  const rest = cats.filter((k) => k !== lead);
+  // then the first shuffle of the others without clashes (every good order equally likely), else the best one
+  let best = null;
+  let lowest = Infinity;
+  for (let t = 0; t < TRIES && lowest > 0; t++) {
+    const set = [lead, ...shuffle(rest, rand)];
+    const cost = set.reduce((sum, k, i) => sum + clashCost(k, [...before, ...set.slice(0, i)], cats.length), 0);
+    if (cost < lowest) { best = set; lowest = cost; }
+  }
+  return { ...state, bag: [...state.bag, ...best], fills: state.fills + 1 };
 }
 
 /**
  * Draw the category of the next round from the game's categories `cats`. `usable(key)`: does
  * somebody who takes part still have an open square of it (and can it be asked now: Ouder of
  * nieuwer needs a previous song)? A shuffle bag of the categories, drawn without replacement
- * and refilled when empty, never the same one twice in a row; an unusable category is skipped
- * but stays in the bag (so it comes first once it is usable again, and the balance holds as
- * well as possible). Returns { cat, state }.
+ * and refilled when empty, never the same one twice in a row and varied in between (see
+ * clashCost); an unusable category is skipped but stays in the bag (so it comes soon once it
+ * is usable again, and the balance holds as well as possible). Returns { cat, state }.
  */
 export function drawCategory(state, seed, usable = () => true, cats = CLASSIC_KEYS) {
   let s = state && Array.isArray(state.bag) ? { ...state, bag: state.bag.filter((k) => cats.includes(k)) } : freshBag();
+  s.recent = recentOf(s, cats);
   if (!s.bag.length) s = refill(s, seed, cats);
   const pick = (allowLast) => s.bag.findIndex((k) => usable(k) && (allowLast || k !== s.last));
   let at = pick(false);
@@ -465,11 +509,15 @@ export function drawCategory(state, seed, usable = () => true, cats = CLASSIC_KE
     // nothing usable at all: any, but never one that can not be asked now
     at = s.bag.findIndex((k) => k !== s.last && !NEEDS_PREVIOUS.includes(k));
     if (at < 0) at = Math.max(0, s.bag.findIndex((k) => k !== s.last));
+  } else if (at > 0) {
+    // something was skipped, so the order of the bag may clash now: the usable one that fits best
+    const cost = (i) => clashCost(s.bag[i], s.recent, cats.length);
+    for (let i = at + 1; i < s.bag.length; i++) if (s.bag[i] !== s.last && usable(s.bag[i]) && cost(i) < cost(at)) at = i;
   }
   const cat = s.bag[at];
   s.bag.splice(at, 1);
   // keep the bag small: at most two of a category owed
   const seen = {};
   s.bag = s.bag.filter((k) => (seen[k] = (seen[k] || 0) + 1) <= 2);
-  return { cat, state: { ...s, last: cat, drawn: s.drawn + 1 } };
+  return { cat, state: { ...s, recent: [...s.recent, cat].slice(-RECENT), last: cat, drawn: s.drawn + 1 } };
 }
