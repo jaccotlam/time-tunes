@@ -543,7 +543,7 @@ test('geen open vakje van die categorie: niets te stempelen; de bal slaat een on
 });
 
 test('laat instappen: nieuwe kaart met zoveel gratis vakjes als wie het verst achter ligt; verwijderen', () => {
-  let r = discoRoom(['Anouk', 'Bram']);
+  let r = discoRoom(['Anouk', 'Bram'], { win: 'full' }); // nobody wins during these rounds, whatever the cards
   for (let i = 0; i < 6; i++) {
     r = submitAnswer(r, 'p0', rightAnswer(r));
     r = submitAnswer(r, 'p1', rightAnswer(r));
@@ -616,7 +616,7 @@ test('beschrijving, geldige kamer en weergave na de onthulling', () => {
   assert.ok(!isValidRoom({ ...r, game: { ...r.game, per: { p0: { card: [], marks: [] } } } }));
   const p0 = r.game.per.p0;
   const withPer = (s0) => ({ ...r, game: { ...r.game, per: { ...r.game.per, p0: s0 } } });
-  assert.ok(!isValidRoom(withPer({ ...p0, card: p0.card.map((k, i) => (i === 0 ? 'year' : k)) })), 'kaart buiten de regels');
+  assert.ok(!isValidRoom(withPer({ ...p0, card: p0.card.map((k, i) => (i === 0 ? (k === 'year' ? 'title' : 'year') : k)) })), 'kaart buiten de regels');
   assert.ok(!isValidRoom(withPer({ ...p0, marks: p0.marks.map((m, i) => (i === 0 ? 'onbekend-nummer' : m)) })), 'stempel van een onbekend nummer');
   assert.ok(!isValidRoom(withPer({ ...p0, marks: p0.marks.map((m, i) => (i === CENTER ? null : m)) })), 'midden niet gestempeld');
   assert.ok(!isValidRoom({ ...r, game: { ...r.game, disco: { ...r.game.disco, choices: { p0: 25 } } } }));

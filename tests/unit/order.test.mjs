@@ -4,14 +4,16 @@
 // seed comes from crypto, and the played history never reaches a player.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  orderSongs, spreadArtists, songKey, songText, hashKey, artistKey, markPlayed, nextGame, emptyHistory, cleanHistory, gameSeed, HISTORY_MAX, SPREAD_GAP,
+  orderSongs, dealStart, spreadArtists, songKey, songText, hashKey, artistKey, markPlayed, nextGame, emptyHistory, cleanHistory, gameSeed, HISTORY_MAX, SPREAD_GAP,
 } from '../../app/js/multi/order.js';
 import { seededRandom, shuffle } from '../../app/js/logic.js';
 import { fitCards, MAX_CARDS, SERVER_PROTOCOL_VERSION as V } from '../../app/js/multi/server-protocol.js';
 import { createRoomServer } from '../../server/core.mjs';
 import { createGame } from '../../app/js/logic.js';
 import { buildMix } from '../../app/js/multi/mix.js';
+import { eraOf } from '../../app/js/balance.js';
 
 const deck = (n, artists = 300) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, year: 1960 + (i % 60), title: `Liedje ${i}`, artist: `Artiest ${i % artists}`, itunesId: 1000 + i }));
 const byId = (cards) => Object.fromEntries(cards.map((c) => [c.id, c]));
@@ -73,6 +75,77 @@ test('artiesten verspreid: niets kwijt of dubbel, vast per seed, één artiest d
   assert.deepEqual(spreadArtists(list).map((c) => c.id), list.map((c) => c.id), 'één artiest: niets te doen');
   assert.equal(artistKey({ artist: 'Beyoncé feat. Jay-Z' }), artistKey({ artist: 'BEYONCE' }), 'hoofdartiest, hoofdletters en accenten tellen niet');
   assert.equal(songKey({ title: 'Song - 2011 Remaster', artist: 'The Band' }), songKey({ title: 'Song', artist: 'band' }));
+});
+
+const real = JSON.parse(readFileSync(new URL('../../app/data/deck.json', import.meta.url), 'utf8')).cards;
+const realSongs = byId(real);
+const realIds = real.map((c) => c.id);
+const seed = (s) => seededRandom((s * 2654435761) >>> 0);
+
+test('echt deck: nooit 3 keer hetzelfde decennium achter elkaar, elk decennium in verhouding, elk nummer even vaak', (t) => {
+  const GAMES = 1500;
+  const share = {};
+  for (const c of real) share[eraOf(c.year)] = (share[eraOf(c.year)] || 0) + 1 / real.length;
+  const hits = new Map(realIds.map((id) => [id, 0]));
+  for (let s = 1; s <= GAMES; s++) {
+    const order = orderSongs(realIds, realSongs, { rand: seed(s) });
+    const eras = order.slice(0, 30).map((id) => eraOf(realSongs[id].year));
+    for (let i = 2; i < eras.length; i++) assert.ok(!(eras[i] === eras[i - 1] && eras[i] === eras[i - 2]), `seed ${s}: ${eras}`);
+    for (const [era, p] of Object.entries(share)) {
+      const n = eras.slice(0, 15).filter((e) => e === Number(era)).length;
+      assert.ok(n <= 15 * p + 2, `seed ${s}: ${n} keer ${era}0 in de eerste 15`);
+    }
+    for (const id of order.slice(0, 15)) hits.set(id, hits.get(id) + 1);
+  }
+  const expected = (GAMES * 15) / real.length;
+  const chi = [...hits.values()].reduce((x, c) => x + ((c - expected) ** 2) / expected, 0);
+  const df = real.length - 1;
+  t.diagnostic(`eerste 15 over ${GAMES} spellen: chi² ${chi.toFixed(0)} (df ${df})`);
+  assert.ok(chi < df + 6 * Math.sqrt(2 * df), `chi² ${chi}`);
+});
+
+test('groepsmix: de nummers van de spelers komen om de beurt', (t) => {
+  const cards = Array.from({ length: 125 }, (_, i) => ({ id: `c${i}`, year: 1960 + ((i * 7) % 60), title: `Liedje ${i}`, artist: `Artiest ${i}`, from: [`p${i % 5}`] }));
+  const songs = byId(cards);
+  const GAMES = 500;
+  let uneven = 0;
+  for (let s = 1; s <= GAMES; s++) {
+    const first = orderSongs(cards.map((c) => c.id), songs, { rand: seed(s) }).slice(0, 10).map((id) => songs[id].from[0]);
+    for (let i = 1; i < first.length; i++) assert.notEqual(first[i], first[i - 1], `seed ${s}: ${first}`);
+    const counts = [0, 1, 2, 3, 4].map((p) => first.filter((x) => x === `p${p}`).length);
+    assert.ok(counts.every((n) => n >= 1 && n <= 3), `seed ${s}: ${counts}`);
+    if (counts.some((n) => n !== 2)) uneven++;
+  }
+  // exceptions: breaking up three of one decade can pull a later turn into the first 10
+  t.diagnostic(`niet precies 2 per speler in de eerste 10: ${uneven} van ${GAMES} spellen`);
+  assert.ok(uneven < GAMES * 0.05, `${uneven}`);
+  // a song of several players counts for one of them; songs of nobody take part too
+  const mixed = cards.map((c, i) => (i % 10 === 0 ? { ...c, from: ['p0', 'p1'] } : i % 11 === 0 ? { ...c, from: undefined } : c));
+  const order = orderSongs(mixed.map((c) => c.id), byId(mixed), { rand: seed(1) });
+  assert.deepEqual([...order].sort(), mixed.map((c) => c.id).sort());
+});
+
+test('startkaarten: uit de middelste helft van de jaren, verschillende jaren, niets kwijt, nieuwe eerst', () => {
+  const years = real.map((c) => c.year).sort((a, b) => a - b);
+  const low = years[Math.floor((years.length - 1) * 0.25)];
+  const high = years[Math.ceil((years.length - 1) * 0.75)];
+  for (let s = 1; s <= 300; s++) {
+    const { start, pile } = dealStart(realIds, realSongs, 8, { rand: seed(s) });
+    assert.equal(start.length, 8);
+    const got = start.map((id) => realSongs[id].year);
+    assert.ok(got.every((y) => y >= low && y <= high), `seed ${s}: ${got} buiten ${low}-${high}`);
+    assert.equal(new Set(got).size, 8, `seed ${s}: ${got}`);
+    assert.deepEqual([...start, ...pile].sort(), [...realIds].sort());
+  }
+  // played songs stay at the back, also for the start cards
+  const played = markPlayed(nextGame(emptyHistory()), real.slice(0, 100));
+  const old = new Set(real.slice(0, 100).map((c) => c.id));
+  const { start, pile } = dealStart(realIds, realSongs, 4, { rand: seed(2), history: played });
+  assert.ok(start.every((id) => !old.has(id)));
+  assert.ok(pile.slice(0, 66).every((id) => !old.has(id)) && pile.slice(66).every((id) => old.has(id)));
+  // no different years to be had: still enough cards
+  const flat = deck(6, 6).map((c) => ({ ...c, year: 1990 }));
+  assert.equal(dealStart(flat.map((c) => c.id), byId(flat), 3, { rand: seed(3) }).start.length, 3);
 });
 
 test('geschiedenis: niet gespeelde nummers eerst, dan de oudste; begrensd; seed uit crypto', () => {

@@ -1,21 +1,31 @@
-// The order of the songs in a game: truly random, fresh songs first, artists spread.
-// Pure, no DOM: used by game.js (room server and the phone that hosts a room), the solo games
-// (logic.js createGame through the screens) and checked by `npm test` (tests/unit/order.test.mjs).
+// The order of the songs in a game: a surprise, fresh songs first, decades, artists and players
+// spread. Pure, no DOM: used by game.js (room server and the phone that hosts a room), the solo
+// games (logic.js createGame through the screens) and checked by `npm test`
+// (tests/unit/order.test.mjs).
 //
 // Rules (in this order):
 // 1. Every card of the deck can come up: a deck is never cut to "the first N" on the way to a
 //    game (a deck too big for one start message is a uniform random sample: fitCards).
-// 2. A uniform shuffle (Fisher-Yates) with the game's seed (gameSeed: crypto.getRandomValues).
+// 2. Chance comes from the game's seed (gameSeed: crypto.getRandomValues), and every card is
+//    equally likely at every place among the cards of its group (rule 3).
 // 3. Fresh first: with a played history (songs of earlier games in this room / on this phone)
 //    the songs that were NOT played come first; then the played ones, those of the oldest game
-//    first. The shuffle order is kept inside each group.
-// 4. Artists spread: a song whose (primary, normalised) artist was one of the previous
-//    SPREAD_GAP songs is swapped with the first later song of the same group that does not
-//    clash; when there is none it stays. Deterministic, ends, and keeps the permutation.
+//    first. Rules 4 and 5 work inside each of these groups.
+// 4. Balanced (balance.js): every decade comes by in proportion over the whole list; in a group
+//    mix (songs with `from`) the players' songs take turns, each player's own by decade.
+// 5. One repair pass: a song whose (primary, normalised) artist was one of the previous
+//    SPREAD_GAP songs, that would be the third in a row of one decade, or that comes from the
+//    same player as the song before (in that order of weight) is replaced by a better one of
+//    the next REPAIR_WINDOW songs (for an artist: of the whole rest); it follows right after.
+//    When there is none it stays. Deterministic, ends, and keeps the permutation.
+// 6. Tijdlijn start cards (dealStart) come from the middle half of the deck's years.
 import { seededRandom, shuffle } from '../logic.js';
+import { eraOf, evenOrder, takeTurns } from '../balance.js';
 import { normalizeTitle, splitArtists, fold } from '../spotify-match.js';
 
 export const SPREAD_GAP = 3;
+/** How far the repair pass looks ahead for a song that fits better (rule 5). */
+const REPAIR_WINDOW = 12;
 /**
  * Most songs a played history remembers (the oldest games are forgotten first). 1500 keys of
  * ~11 characters are ~30 kB of JSON: small next to a 2000-card game in the room's stored value.
@@ -35,8 +45,17 @@ export function gameSeed() {
   }
 }
 
+const artistKeys = new WeakMap(); // song object -> { artist, key }: a big deck is ordered often
+
 /** The artist that counts for spreading: the first one named, case and accents ignored. */
-export const artistKey = (song) => splitArtists(String(song?.artist || ''))[0] || fold(song?.artist || '');
+export function artistKey(song) {
+  const artist = String(song?.artist || '');
+  const known = song && typeof song === 'object' ? artistKeys.get(song) : null;
+  if (known && known.artist === artist) return known.key;
+  const key = splitArtists(artist)[0] || fold(song?.artist || '');
+  if (song && typeof song === 'object') artistKeys.set(song, { artist, key });
+  return key;
+}
 
 /**
  * The text that identifies a song across games and lists: artist + title (normalised), else
@@ -143,51 +162,133 @@ export function markPlayed(history, songs, max = HISTORY_MAX) {
 }
 
 /**
- * Spread artists in a list of songs (in place on a copy): see rule 4. `groupOf(song)` keeps a
- * swap inside one group (fresh / played per game). Returns a new array, same songs.
+ * The repair pass (rule 5) on a copy of a list: same items, new array. `groupOf` keeps a move
+ * inside one group (fresh / played per game, the groups lie together); `eraOf` and `byOf` (the
+ * player a song is from) count only when given, `artistOf` reads an item's artist.
  */
-export function spreadArtists(list, { gap = SPREAD_GAP, groupOf = () => 0 } = {}) {
-  const a = list.slice();
-  const art = a.map(artistKey);
-  const grp = a.map(groupOf);
-  const clashes = (i, at) => {
-    for (let k = Math.max(0, at - gap); k < at; k++) if (art[k] && art[k] === art[i]) return true;
-    return false;
+export function spreadArtists(list, { gap = SPREAD_GAP, groupOf = () => 0, artistOf = artistKey, eraOf: decadeOf = null, byOf = null } = {}) {
+  const a = list.map((item) => ({ item, art: artistOf(item), grp: groupOf(item), era: decadeOf ? decadeOf(item) : 0, by: byOf ? byOf(item) : null }));
+  const ARTIST = 4;
+  const ERA = 2;
+  const PLAYER = 1;
+  // how badly does this song clash at place i?
+  const cost = (x, i) => {
+    let c = 0;
+    if (x.art) {
+      for (let k = Math.max(0, i - gap); k < i; k++) if (a[k].art === x.art) { c = ARTIST; break; }
+    }
+    if (x.era && i > 1 && a[i - 1].era === x.era && a[i - 2].era === x.era) c += ERA;
+    if (x.by != null && i > 0 && a[i - 1].by === x.by) c += PLAYER;
+    return c;
   };
   for (let i = 1; i < a.length; i++) {
-    if (!clashes(i, i)) continue;
-    for (let j = i + 1; j < a.length; j++) {
-      if (grp[j] !== grp[i] || clashes(j, i)) continue;
-      [a[i], a[j]] = [a[j], a[i]];
-      [art[i], art[j]] = [art[j], art[i]];
-      [grp[i], grp[j]] = [grp[j], grp[i]];
-      break;
+    let best = cost(a[i], i);
+    if (!best) continue;
+    const grp = a[i].grp;
+    let from = i;
+    let j = i + 1;
+    for (; best && j < a.length && j <= i + REPAIR_WINDOW && a[j].grp === grp; j++) {
+      const c = cost(a[j], i);
+      if (c < best) { best = c; from = j; }
     }
+    if (best >= ARTIST) {
+      // only the artist counts out here; the set keeps a deck of one artist quick
+      const taken = new Set(a.slice(Math.max(0, i - gap), i).map((x) => x.art));
+      for (; j < a.length && a[j].grp === grp; j++) {
+        if (!a[j].art || !taken.has(a[j].art)) { from = j; break; }
+      }
+    }
+    // insert, not swap: the song that had to wait comes right after
+    if (from !== i) a.splice(i, 0, ...a.splice(from, 1));
   }
-  return a;
+  return a.map((x) => x.item);
 }
 
-/**
- * The order of a game's songs: ids of `songs` (cards by id) shuffled with `rand`, the unplayed
- * ones of `history` first (rule 3), artists spread (rule 4). Returns the ids.
- */
-export function orderSongs(ids, songs, { rand = Math.random, history = null } = {}) {
-  const shuffled = shuffle(ids, rand);
+/** The player each song counts for in a group mix: one of its `from`, the one with the fewest so far. */
+function contributors(ids, songs) {
+  const by = new Map();
+  const count = new Map();
+  const shared = [];
+  const give = (id, pid) => { by.set(id, pid); count.set(pid, (count.get(pid) || 0) + 1); };
+  for (const id of ids) {
+    const from = songs[id]?.from;
+    if (!Array.isArray(from) || !from.length) continue;
+    if (from.length === 1) give(id, from[0]);
+    else shared.push(id);
+  }
+  for (const id of shared) {
+    give(id, songs[id].from.reduce((best, pid) => ((count.get(pid) || 0) < (count.get(best) || 0) ? pid : best)));
+  }
+  return { by, players: count.size };
+}
+
+/** Rules 3 to 5: the ordered ids, plus the repair pass for a part of them (dealStart). */
+function arrange(ids, songs, { rand = Math.random, history = null } = {}) {
   const h = history ? cleanHistory(history) : null;
-  const groupOf = (id) => {
-    if (!h) return 0;
-    const g = h.keys[songKey(songs[id])];
-    return g === undefined ? -1 : g; // -1: never played, comes first
-  };
+  const groupById = new Map();
   const groups = new Map();
-  for (const id of shuffled) {
-    const g = groupOf(id);
+  for (const id of ids) {
+    let g = 0;
+    if (h) g = h.keys[songKey(songs[id])] ?? -1; // -1: never played, comes first
+    groupById.set(id, g);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(id);
   }
-  const ordered = [...groups.keys()].sort((x, y) => x - y).flatMap((g) => groups.get(g));
-  const spread = spreadArtists(ordered.map((id) => ({ id, artist: songs[id]?.artist, g: groupOf(id) })), { groupOf: (x) => x.g });
-  return spread.map((x) => x.id);
+  const decade = (id) => eraOf(songs[id]?.year);
+  const playerById = new Map();
+  const ordered = [...groups.keys()].sort((x, y) => x - y).flatMap((g) => {
+    const list = groups.get(g);
+    const { by, players } = contributors(list, songs);
+    if (players < 2) return evenOrder(list, decade, rand);
+    const perPlayer = new Map();
+    for (const id of list) {
+      const pid = by.has(id) ? by.get(id) : null;
+      if (pid != null) playerById.set(id, pid);
+      if (!perPlayer.has(pid)) perPlayer.set(pid, []);
+      perPlayer.get(pid).push(id);
+    }
+    return takeTurns([...perPlayer.values()].map((own) => evenOrder(own, decade, rand)), rand);
+  });
+  const repair = (list) => spreadArtists(list, {
+    groupOf: (id) => groupById.get(id),
+    artistOf: (id) => artistKey(songs[id]),
+    eraOf: decade,
+    byOf: (id) => playerById.get(id) ?? null,
+  });
+  return { order: repair(ordered), groupOf: (id) => groupById.get(id), repair };
+}
+
+/**
+ * The order of a game's songs: ids of `songs` (cards by id) in a random order by `rand`, the
+ * unplayed ones of `history` first (rule 3), balanced and repaired (rules 4 and 5). Returns the ids.
+ */
+export function orderSongs(ids, songs, opts) {
+  return arrange(ids, songs, opts).order;
+}
+
+/**
+ * Tijdlijn: `n` start cards and the pile for the rest ({ start, pile }, ids). A start card at
+ * the edge of the years makes the first turns easy, so they come from the middle half of the
+ * deck's years (rule 6), with different years while that is possible.
+ */
+export function dealStart(ids, songs, n, opts) {
+  const { order, groupOf, repair } = arrange(ids, songs, opts);
+  const yearOf = (id) => Number(songs[id]?.year);
+  const years = ids.map(yearOf).filter(Number.isFinite).sort((a, b) => a - b);
+  const low = years[Math.floor((years.length - 1) * 0.25)];
+  const high = years[Math.ceil((years.length - 1) * 0.75)];
+  // the order holds the groups one after another: take the first that is big enough
+  const sizes = new Map();
+  for (const id of order) sizes.set(groupOf(id), (sizes.get(groupOf(id)) || 0) + 1);
+  const group = [...sizes.keys()].find((g) => sizes.get(g) >= n);
+  const middle = order.filter((id) => groupOf(id) === group && yearOf(id) >= low && yearOf(id) <= high);
+  const start = new Set();
+  const used = new Set();
+  for (const id of middle) {
+    if (start.size < n && !used.has(yearOf(id))) { start.add(id); used.add(yearOf(id)); }
+  }
+  for (const id of [...middle, ...order]) if (start.size < n) start.add(id);
+  return { start: [...start], pile: repair(order.filter((id) => !start.has(id))) };
 }
 
 /** A uniform random sample of `n` items (order random too). */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   pickTopSelection, mixKey, cleanMixTrack, addToContribution, mixStats, mixMinimum, buildMix, MixError,
-  MIX_PER_PLAYER, MIX_TOTAL, MIX_PER_MESSAGE, MIX_GAME_MAX, contributionTotal,
+  MIX_PER_PLAYER, MIX_TOTAL, MIX_PER_MESSAGE, MIX_GAME_MAX, contributionTotal, spreadPlan,
 } from '../../app/js/multi/mix.js';
 import { seededRandom } from '../../app/js/logic.js';
 
@@ -83,19 +83,23 @@ test('groepsmix: eerlijk verdeeld, ontdubbeld, zekere jaren eerst, geschud en vo
   contrib.cas.tracks.push({ ...contrib.anna.tracks[1], spotifyId: 'Z'.repeat(22), title: `${contrib.anna.tracks[1].title} - Remastered 2011` });
   const names = { anna: 'Anna', bram: 'Bram', cas: 'Cas' };
   const cards = buildMix(contrib, { seed: 7, need: 10, names });
-  assert.equal(cards.length, Math.min(MIX_GAME_MAX, 27 + 10 + 27), 'quotum ceil(80/3)=27: Anna 27, Bram 10, Cas 27');
-  const from = (p) => cards.filter((c) => c.from[0] === p).length;
-  assert.equal(from('bram'), 10 + 0, 'Bram geeft al zijn eigen nummers (de dubbele telt bij Anna)');
-  assert.ok(from('anna') <= 27 && from('cas') <= 27, `niemand boven het quotum (${from('anna')}, ${from('cas')})`);
+  // Songs of one player: Anna 48, Bram 10, Cas 30. The two shared songs go to whoever has
+  // fewer, so to Bram (11) and Cas (31). Quota ceil(80/3) = 27: Anna 27, Bram 11, Cas 27.
+  assert.equal(cards.length, Math.min(MIX_GAME_MAX, 27 + 11 + 27), 'quotum 27: Anna 27, Bram 11, Cas 27');
+  // here a shared song never counts for Anna, so `from` tells whose quota it used
+  const creditOf = (c) => c.from.find((p) => p !== 'anna') || 'anna';
+  const of = (p) => cards.filter((c) => creditOf(c) === p);
+  assert.equal(of('bram').length, 11, 'Bram geeft al zijn nummers, ook het dubbele');
+  assert.equal(of('anna').length, 27);
   assert.equal(new Set(cards.map((c) => c.spotifyId)).size, cards.length, 'geen dubbele id');
   assert.equal(new Set(cards.map((c) => mixKey(c))).size, cards.length, 'geen dubbele artiest+titel');
   const shared = cards.find((c) => c.spotifyId === contrib.anna.tracks[0].spotifyId);
-  if (shared) assert.deepEqual(shared.by, ['Anna', 'Bram'], 'dubbel nummer: van allebei');
-  // the same rule, but with a deck so small that the shared song is always picked (no conditional)
+  assert.deepEqual(shared.by, ['Anna', 'Bram'], 'dubbel nummer: van allebei');
+  // the same with a deck so small that everything is picked
   const dup = buildMix({ anna: { tracks: list('d', 3) }, bram: { tracks: [...list('d', 1), ...list('e', 2)] } }, { seed: 7, need: 5, names: { anna: 'Anna', bram: 'Bram' } });
   assert.equal(dup.length, 5);
   assert.deepEqual(dup.find((c) => c.spotifyId === list('d', 1)[0].spotifyId)?.by, ['Anna', 'Bram'], 'dubbel nummer: van allebei');
-  const casCards = cards.filter((c) => c.from[0] === 'cas');
+  const casCards = of('cas');
   assert.ok(casCards.filter((c) => !c.unsure).length >= 10, 'Cas: alle zekere jaren zitten erin');
   assert.equal(casCards.length, 27);
   assert.deepEqual(buildMix(contrib, { seed: 7, need: 10, names }).map((c) => c.spotifyId), cards.map((c) => c.spotifyId), 'zelfde zaad = zelfde lijst');
@@ -121,4 +125,90 @@ test('groepsmix: alleen speelbare nummers per muziekbron; te weinig nummers geef
   assert.throws(() => buildMix({}, { need: 1 }), MixError);
   assert.deepEqual(mixStats(contrib), { total: 12, preview: 6, sure: 12, contributors: 1 });
   assert.equal(contributionTotal(contrib), 12);
+});
+
+/* ---------- balanced chance, over many seeds ---------- */
+
+const SEEDS = Array.from({ length: 300 }, (_, i) => i + 1);
+const tally = (items, keyOf) => items.reduce((m, x) => m.set(keyOf(x), (m.get(keyOf(x)) || 0) + 1), new Map());
+const decade = (y) => Math.floor(y / 10) * 10;
+
+test('selectie uit de top: hooguit twee per artiest zolang dat genoeg is, elk nummer kan', () => {
+  const song = (i, artist) => ({ spotifyId: sid('v', i), title: `Nummer ${i}`, artist });
+  // one artist has 20 of the 50 songs, some with a guest
+  const top = Array.from({ length: 50 }, (_, i) => song(i, i < 20 ? (i % 3 ? 'Grote Band' : 'Grote Band feat. Gast') : `Band ${i}`));
+  const seen = new Set();
+  for (const seed of SEEDS) {
+    const sel = pickTopSelection(top, 15, seededRandom(seed));
+    assert.equal(sel.length, 15);
+    assert.ok(sel.filter((t) => t.artist.startsWith('Grote Band')).length <= 2, `hooguit 2 van een artiest (zaad ${seed})`);
+    const pos = sel.map((t) => top.indexOf(t));
+    assert.deepEqual(pos, pos.slice().sort((x, y) => x - y), 'volgorde van de top blijft');
+    for (const t of sel) seen.add(t.spotifyId);
+  }
+  assert.equal(seen.size, 50, 'elk nummer kan gekozen worden');
+  // three artists only: the limit goes up just far enough (5 each makes 15)
+  const few = Array.from({ length: 50 }, (_, i) => song(i, `Band ${i < 20 ? 'a' : i < 40 ? 'b' : 'c'}`));
+  for (const seed of SEEDS) {
+    const sel = pickTopSelection(few, 15, seededRandom(seed));
+    assert.equal(sel.length, 15, 'toch vol');
+    assert.ok([...tally(sel, (t) => t.artist).values()].every((n) => n === 5), 'eerlijk over de drie');
+  }
+  // two artists with one song each next to one with many: those two do not push the limit up
+  const mostly = Array.from({ length: 30 }, (_, i) => song(i, i < 28 ? 'Grote Band' : `Band ${i}`));
+  assert.equal(pickTopSelection(mostly, 15, seededRandom(1)).length, 15);
+});
+
+test('groepsmix: een gedeeld nummer telt voor wie de minste nummers heeft', () => {
+  const own = list('g', 30);
+  const small = list('h', 3);
+  const both = track('i', 1);
+  const names = { a: 'Anna', b: 'Bram' };
+  for (const seed of SEEDS.slice(0, 30)) {
+    const cards = buildMix({ a: { tracks: [both, ...own] }, b: { tracks: [...small, { ...both }] } }, { seed, need: 1, max: 10, names });
+    // quota 5: Anna 5 of her own, Bram his 3 and the shared one
+    assert.equal(cards.length, 9);
+    const shared = cards.find((c) => c.spotifyId === both.spotifyId);
+    assert.deepEqual(shared.from, ['a', 'b'], 'volgorde van de bijdragers blijft');
+    assert.deepEqual(shared.by, ['Anna', 'Bram']);
+  }
+  // only shared songs: handed out one by one, so both have a list to take turns with
+  const same = list('j', 10);
+  assert.equal(buildMix({ a: { tracks: same }, b: { tracks: same.map((t) => ({ ...t })) } }, { seed: 1, need: 1, max: 4 }).length, 4);
+});
+
+test('groepsmix: de laatste plaatsen onder het maximum gaan niet steeds naar dezelfde', () => {
+  const contrib = { a: { tracks: list('k', 10) }, b: { tracks: list('l', 10) }, c: { tracks: list('m', 10) } };
+  const extra = new Map();
+  for (const seed of SEEDS) {
+    const per = tally(buildMix(contrib, { seed, need: 1, max: 10 }), (c) => c.from[0]);
+    assert.deepEqual([...per.values()].sort(), [3, 3, 4]);
+    for (const [pid, n] of per) if (n === 4) extra.set(pid, (extra.get(pid) || 0) + 1);
+  }
+  for (const pid of ['a', 'b', 'c']) assert.ok(extra.get(pid) > 60, `${pid} krijgt de extra plaats ongeveer 1 op 3 keer (${extra.get(pid)})`);
+});
+
+test('groepsmix: het gekozen deel van een speler volgt diens decennia', () => {
+  const year = (i) => (i < 25 ? 1980 : i < 40 ? 1990 : 2000) + (i % 10);
+  const contrib = { a: { tracks: list('n', 50, (i) => ({ year: year(i) })) } };
+  for (const seed of SEEDS) {
+    const per = tally(buildMix(contrib, { seed, need: 1, max: 20 }), (c) => decade(c.year));
+    for (const [d, share] of [[1980, 10], [1990, 6], [2000, 4]]) {
+      assert.ok(Math.abs((per.get(d) || 0) - share) <= 1, `jaren ${d}: ${per.get(d)} in plaats van ${share} (zaad ${seed})`);
+    }
+  }
+});
+
+test('plan uit een playlist: een klein deel van een lange lijst volgt haar decennia', () => {
+  // 2000 songs: half eighties, 600 nineties, 300 of the 2000s, 100 without a year
+  const tracks = Array.from({ length: 2000 }, (_, i) => ({
+    spotifyId: sid('o', i), title: `Lied ${i}`, artist: `Zanger ${i}`,
+    ...(i < 1900 ? { year: (i < 1000 ? 1980 : i < 1600 ? 1990 : 2000) + (i % 10) } : {}),
+  }));
+  for (const seed of SEEDS.slice(0, 100)) {
+    const per = tally(spreadPlan([{ id: '1', tracks }], { rand: seededRandom(seed), max: 25 }), (t) => (t.year ? decade(t.year) : 0));
+    for (const [d, share] of [[1980, 12.5], [1990, 7.5], [2000, 3.75], [0, 1.25]]) {
+      assert.ok(Math.abs((per.get(d) || 0) - share) <= 2, `jaren ${d}: ${per.get(d)} bij ${share} (zaad ${seed})`);
+    }
+  }
 });

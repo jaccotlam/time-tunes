@@ -62,7 +62,7 @@ async function assertNoSpoiler(page, s, label) {
   const lastState = (await received(page)).filter((m) => m.t === 'state').map((m) => JSON.stringify(m.view));
   const sinceRound = lastState.filter((x) => x.includes(`"round":${v.game.round}`) && x.includes('"phase":"answering"'));
   for (const m of sinceRound) {
-    if (has(m, s.title) || has(m, s.artist) || m.includes(s.id) || m.includes(s.previewUrl)) throw new Error(`${label}: song in a message before the reveal`);
+    if (has(m, s.title) || has(m, s.artist) || m.includes(`"${s.id}"`) || m.includes(s.previewUrl)) throw new Error(`${label}: song in a message before the reveal`);
     if (m.includes('"reveal":{')) throw new Error(`${label}: reveal block before the reveal`);
   }
   if (msgs.includes(s.previewUrl)) throw new Error(`${label}: preview URL reached a player`);

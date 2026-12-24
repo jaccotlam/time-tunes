@@ -13,11 +13,19 @@
 // - duplicates (same spotifyId or ISRC, or the same artist + title after normalising) count
 //   once and keep every contributor ("favoriet van Sam & Lisa");
 // - fair: everybody gets the same quota (MIX_GAME_MAX / contributors); a player with fewer
-//   songs simply gives fewer. The quota only grows when the game would otherwise be short;
-// - within a player's songs the ones with a sure year go first (a year from Apple Music
-//   that is clearly the original, or MusicBrainz by ISRC), so unsure years are left out first;
-// - shuffled with the game seed (predictable for tests with a fixed seed).
+//   songs simply gives fewer. The quota only grows when the game would otherwise be short.
+//   A shared song counts for the contributor with the fewest songs; who gets the last places
+//   under the maximum is chance;
+// - within a player's songs the ones not played yet go first (history, order.js), then the
+//   ones with a sure year (a year from Apple Music that is clearly the original, or
+//   MusicBrainz by ISRC), so unsure years are left out first;
+// - chance is balanced (balance.js), so the part that falls within the quota holds every
+//   decade in proportion; all of it follows the game seed (predictable for tests with a
+//   fixed seed).
+// What a phone takes is balanced too: not too much of one artist from the top songs
+// (pickTopSelection), the decades of a playlist in proportion (spreadPlan).
 import { seededRandom, shuffle } from '../logic.js';
+import { eraOf, evenOrder } from '../balance.js';
 import { normalizeTitle, normalizeArtist, splitArtists } from '../spotify-match.js';
 import { DISCO_MIN_SONGS } from './disco.js';
 import { playable } from '../playlist-logic.js';
@@ -47,9 +55,13 @@ export const TOP_POOL = 50;
 export const validRange = (r) => RANGES.some((x) => x.key === r);
 export const rangeLabel = (r) => (RANGES.find((x) => x.key === r) || RANGES[1]).label;
 
+/** Songs of one main artist in a choice from the top list, as long as that fills it. */
+const TOP_PER_ARTIST = 2;
+
 /**
  * A random choice of `count` songs from the top list (so it is not the same every
- * evening), without duplicates, in the top list's order.
+ * evening), without duplicates, in the top list's order. A top list often holds many songs of
+ * one artist: at most 2 per main artist, and 3, 4, ... only when that leaves the choice short.
  */
 export function pickTopSelection(tracks, count, rand = Math.random) {
   const seen = new Set();
@@ -64,9 +76,23 @@ export function pickTopSelection(tracks, count, rand = Math.random) {
   }
   const n = Math.max(0, Math.min(Number(count) || 0, uniq.length));
   if (n >= uniq.length) return uniq;
-  const chosen = new Set(shuffle(uniq.map((_, i) => i), rand).slice(0, n));
+  const shuffled = shuffle(uniq.map((_, i) => i), rand);
+  const chosen = new Set();
+  const perArtist = new Map();
+  for (let limit = TOP_PER_ARTIST; chosen.size < n; limit++) {
+    for (const i of shuffled) {
+      if (chosen.size >= n) break;
+      const a = mainArtist(uniq[i]);
+      const have = perArtist.get(a) || 0;
+      if (chosen.has(i) || have >= limit) continue;
+      chosen.add(i);
+      perArtist.set(a, have + 1);
+    }
+  }
   return uniq.filter((_, i) => chosen.has(i));
 }
+
+const mainArtist = (t) => splitArtists(t?.artist || '')[0] || normalizeArtist(t?.artist || '');
 
 const keys = new WeakMap(); // the server works the counts out often: normalise every song once
 
@@ -74,8 +100,7 @@ const keys = new WeakMap(); // the server works the counts out often: normalise 
 export function mixKey(t) {
   if (t && typeof t === 'object' && keys.has(t)) return keys.get(t);
   const title = normalizeTitle(t?.title || '');
-  const artist = splitArtists(t?.artist || '')[0] || normalizeArtist(t?.artist || '');
-  const k = title ? `${artist}|${title}` : '';
+  const k = title ? `${mainArtist(t)}|${title}` : '';
   if (t && typeof t === 'object') keys.set(t, k);
   return k;
 }
@@ -180,6 +205,21 @@ function unique(contrib, order) {
 }
 
 /**
+ * Whose quota each song of unique() counts for: Map entry -> pid. The songs of one player
+ * first; then the shared ones one by one, each to the contributor who has the fewest songs at
+ * that moment (a tie: the first in `from`).
+ */
+function credit(entries) {
+  const count = new Map();
+  const to = new Map();
+  const give = (e, pid) => { to.set(e, pid); count.set(pid, (count.get(pid) || 0) + 1); };
+  for (const e of entries) if (e.from.length === 1) give(e, e.from[0]);
+  const songs = (pid) => count.get(pid) || 0;
+  for (const e of entries) if (e.from.length > 1) give(e, e.from.reduce((a, b) => (songs(b) < songs(a) ? b : a)));
+  return to;
+}
+
+/**
  * Counts for the screens (never titles): { total, preview, sure, contributors }.
  * `total`: different songs, `preview`: of those with an Apple Music fragment.
  */
@@ -222,16 +262,18 @@ export function buildMix(contrib, { seed = 1, source = 'preview', need = 1, max 
   const rand = seededRandom(((seed >>> 0) ^ 0x5bd1e995) >>> 0);
   const order = Object.keys(contrib || {}).sort();
   const all = unique(contrib || {}, order).filter((e) => playableWith(e.track, source));
-  // per player: own songs (first contributor), songs not played in this room yet first (history,
-  // order.js), then sure years first, each group shuffled
+  // per player: the songs credited to them (credit), those not played in this room yet first
+  // (history, order.js), then sure years first, each group with its decades spread
   const h = history ? cleanHistory(history) : null;
   const playedIn = (e) => (h ? h.keys[songKey(e.track)] ?? -1 : -1);
+  const creditedTo = credit(all);
+  const spread = (part) => evenOrder(part, (e) => eraOf(e.track.year), rand);
   const lists = order.map((pid) => {
-    const mine = all.filter((e) => e.from[0] === pid);
+    const mine = all.filter((e) => creditedTo.get(e) === pid);
     const games = [...new Set(mine.map(playedIn))].sort((a, b) => a - b);
     return games.flatMap((gi) => {
       const part = mine.filter((e) => playedIn(e) === gi);
-      return [...shuffle(part.filter((e) => e.track.sure), rand), ...shuffle(part.filter((e) => !e.track.sure), rand)];
+      return [...spread(part.filter((e) => e.track.sure)), ...spread(part.filter((e) => !e.track.sure))];
     });
   }).filter((l) => l.length);
   const have = all.length;
@@ -240,12 +282,13 @@ export function buildMix(contrib, { seed = 1, source = 'preview', need = 1, max 
     throw new MixError('mix', `Te weinig nummers in de mix van de groep: ${have} van de minstens ${need}.`, { have, need });
   }
   const longest = Math.max(...lists.map((l) => l.length));
+  const turns = shuffle(lists, rand); // at the cap, the last turn does not favour the first names
   let picked = [];
   for (let q = Math.ceil(cap / lists.length); ; q++) {
     picked = [];
     // round robin: one song per player per turn, until everybody's quota is used
     for (let turn = 0; turn < q && picked.length < cap; turn++) {
-      for (const l of lists) if (turn < l.length && picked.length < cap) picked.push(l[turn]);
+      for (const l of turns) if (turn < l.length && picked.length < cap) picked.push(l[turn]);
     }
     if (picked.length >= Math.min(need, cap) || q >= longest) break;
   }
@@ -300,7 +343,8 @@ export function candidateKey(t) {
 
 /**
  * The order in which a phone checks the songs of its chosen playlists: every list shuffled on
- * its own (uniform: not the first N), then taken in turn, one song per list per turn, so with
+ * its own (not the first N) with its decades spread, so a small sample of a long list holds
+ * them in proportion (songs without a year count as one group); then taken in turn, one song per list per turn, so with
  * several lists every list gets an equal share (a 2000-song list does not drown a short one;
  * a list that runs out leaves the rest to the others). Duplicates across the lists (same
  * Spotify id, ISRC, or artist + title) count once. `first`: per list the candidate keys
@@ -313,7 +357,7 @@ export function spreadPlan(lists, { rand = Math.random, max = LIST_PLAN_MAX, fir
     const tracks = (l?.tracks || []).filter((t) => t && typeof t.title === 'string' && t.title && typeof t.artist === 'string' && t.artist && candidateKey(t));
     const pre = new Map((own(first, l?.id) || []).map((k, i) => [k, i]));
     const known = tracks.filter((t) => pre.has(candidateKey(t))).sort((a, b) => pre.get(candidateKey(a)) - pre.get(candidateKey(b)));
-    const rest = shuffle(tracks.filter((t) => !pre.has(candidateKey(t))), rand);
+    const rest = evenOrder(tracks.filter((t) => !pre.has(candidateKey(t))), (t) => eraOf(t.year), rand);
     return { id: l?.id, list: [...known, ...rest], at: 0 };
   });
   const seen = new Set();

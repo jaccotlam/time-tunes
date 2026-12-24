@@ -6,6 +6,7 @@
 // a right answer is worth QUIZ_BASE points plus a speed bonus (up to QUIZ_SPEED), plus a
 // small bonus for a streak of right answers. After the last question: podium.
 import { seededRandom, shuffle } from '../logic.js';
+import { balancedSequence } from '../balance.js';
 import { normalizeTitle, normalizeArtist, splitArtists } from '../spotify-match.js';
 
 export const QUIZ_TYPES = ['mix', 'year', 'artist', 'title'];
@@ -32,6 +33,8 @@ export const PROMPTS = {
 
 const artistKey = (a) => splitArtists(a || '')[0] || normalizeArtist(a || '');
 const titleKey = (t) => normalizeTitle(t || '');
+/** One key per option of an artist / title question (artists and titles apart): what a quiz has shown already. */
+export const optionKey = (type, text) => `${type}:${type === 'artist' ? artistKey(text) : titleKey(text)}`;
 
 /** Which kinds of question does this deck allow? Artist / title need four different ones. */
 export function quizTypesFor(cards) {
@@ -41,41 +44,62 @@ export function quizTypesFor(cards) {
 }
 
 /**
- * The kind of every question: `qtype` for all of them, or with 'mix' year / artist / title
- * in turns (shuffled per three). Kinds the deck does not allow become year questions.
+ * The kind of every question: `qtype` for all of them, or with 'mix' the kinds the deck allows,
+ * balanced and never the same one twice in a row (with two kinds they alternate). A kind the
+ * deck does not allow becomes year questions.
  */
 export function questionTypes(qtype, total, available, rand = Math.random) {
   const ok = (t) => t === 'year' || available[t];
-  const out = [];
-  while (out.length < total) {
-    const block = qtype === 'mix' ? shuffle(['year', 'artist', 'title'], rand) : [qtype];
-    for (const t of block) if (out.length < total) out.push(ok(t) ? t : 'year');
-  }
-  return out;
+  const kinds = qtype === 'mix' ? ['year', 'artist', 'title'].filter(ok) : [ok(qtype) ? qtype : 'year'];
+  return balancedSequence(kinds, total, rand, { copies: 1, maxRun: 1 });
 }
 
-/** Three wrong years: one close (1–3), one further (4–8), one far (9–15); never double, never in the future. */
-export function yearOptions(year, rand = Math.random, maxYear = new Date().getFullYear()) {
+/**
+ * The place (0–3) of the right answer for every question: all four about equally often, never
+ * more than twice in a row. Two copies in the bag, so counting does not give the last one away.
+ */
+export function answerSlots(total, rand = Math.random) {
+  return balancedSequence([0, 1, 2, 3], total, rand, { copies: 2, maxRun: 2 });
+}
+
+const isSlot = (n) => Number.isInteger(n) && n >= 0 && n <= 3;
+
+/**
+ * Three wrong years plus the right one, in order: one close (1–3), one further (4–8), one far
+ * (9–15); never double, never in the future. `slot` (0–3) is how many wrong years lie before
+ * the right one (random when absent); which distances those are is random too. When a side has
+ * no room (a song of this year can not have later years) the wrong year goes to the other side,
+ * so recent songs may end up at C or D whatever the slot: that is unavoidable.
+ */
+export function yearOptions(year, rand = Math.random, maxYear = new Date().getFullYear(), slot) {
   const y = Number(year);
   const used = new Set([y]);
-  const pick = (lo, hi) => {
-    for (let guard = 0; guard < 40; guard++) {
-      const d = lo + Math.floor(rand() * (hi - lo + 1));
-      const sign = rand() < 0.5 ? -1 : 1;
-      for (const s of [sign, -sign]) {
-        const c = y + s * d;
-        if (c >= 1900 && c <= maxYear && !used.has(c)) { used.add(c); return c; }
+  const free = (c) => c >= 1900 && c <= maxYear && !used.has(c);
+  const before = isSlot(slot) ? slot : Math.floor(rand() * 4);
+  const ranges = shuffle([[1, 3], [4, 8], [9, 15]], rand);
+  const wrong = ranges.map(([lo, hi], i) => {
+    const sign = i < before ? -1 : 1;
+    for (const s of [sign, -sign]) {
+      const fit = [];
+      for (let d = lo; d <= hi; d++) if (free(y + s * d)) fit.push(y + s * d);
+      if (fit.length) {
+        const c = fit[Math.floor(rand() * fit.length)];
+        used.add(c);
+        return c;
       }
     }
-    for (let d = 1; d < 200; d++) for (const c of [y - d, y + d]) if (c >= 1900 && c <= maxYear && !used.has(c)) { used.add(c); return c; }
+    for (let d = 1; d < 200; d++) for (const c of [y - d, y + d]) if (free(c)) { used.add(c); return c; }
     return null;
-  };
-  const wrong = [pick(1, 3), pick(4, 8), pick(9, 15)].filter((x) => x != null);
+  }).filter((x) => x != null);
   return [y, ...wrong].sort((a, b) => a - b);
 }
 
-/** Three other songs of the deck for an artist / title question: other artist (or title), about the same period first. */
-function distractors(cards, song, kind, rand) {
+/**
+ * Three other songs of the deck for an artist / title question: other artist (or title), about
+ * the same period first. Options in `avoid` (optionKey: shown earlier in this quiz, or still to
+ * come) are the last choice: they would tell a player who pays attention something.
+ */
+function distractors(cards, song, kind, rand, avoid) {
   const key = kind === 'artist' ? (c) => artistKey(c.artist) : (c) => titleKey(c.title);
   const own = key(song);
   const ownArtist = artistKey(song.artist);
@@ -83,12 +107,16 @@ function distractors(cards, song, kind, rand) {
   const pool = shuffle((cards || []).filter((c) => c && c.id !== song.id && key(c) && !seen.has(key(c))
     && (kind !== 'artist' || artistKey(c.artist) !== ownArtist)), rand);
   const out = [];
-  for (const span of [5, 10, 20, Infinity]) {
+  // [widest year difference, may it have been shown before?]
+  const tiers = [[5, false], [10, false], [20, false], [5, true], [10, true], [20, true], [Infinity, false], [Infinity, true]];
+  for (const [span, again] of tiers) {
     for (const c of pool) {
       if (out.length >= 3) break;
       if (Math.abs(Number(c.year) - Number(song.year)) > span || seen.has(key(c))) continue;
+      const text = kind === 'artist' ? c.artist : c.title;
+      if (!again && avoid?.has(optionKey(kind, text))) continue;
       seen.add(key(c));
-      out.push(kind === 'artist' ? c.artist : c.title);
+      out.push(text);
     }
   }
   return out;
@@ -96,19 +124,24 @@ function distractors(cards, song, kind, rand) {
 
 /**
  * The question for one song: { type, options: [4 strings], answer: index }.
- * Years in order, artists / titles shuffled. Falls back to a year question when the deck
- * has too few different artists / titles.
+ * Years in order, artists / titles shuffled. `slot` (0–3) puts the right answer at that place
+ * (for years as far as there is room, see yearOptions); `avoid`: see distractors. Falls back to
+ * a year question when the deck has too few different artists / titles.
  */
-export function makeQuestion(cards, song, type, rand = Math.random, maxYear) {
+export function makeQuestion(cards, song, type, rand = Math.random, maxYear, { slot, avoid } = {}) {
   if (type === 'artist' || type === 'title') {
-    const wrong = distractors(cards, song, type, rand);
+    const wrong = distractors(cards, song, type, rand, avoid);
     if (wrong.length === 3) {
       const right = type === 'artist' ? song.artist : song.title;
-      const options = shuffle([right, ...wrong], rand);
+      let options;
+      if (isSlot(slot)) {
+        options = shuffle(wrong, rand);
+        options.splice(slot, 0, right);
+      } else options = shuffle([right, ...wrong], rand);
       return { type, options, answer: options.indexOf(right) };
     }
   }
-  const years = yearOptions(song.year, rand, maxYear);
+  const years = yearOptions(song.year, rand, maxYear, slot);
   return { type: 'year', options: years.map(String), answer: years.indexOf(Number(song.year)) };
 }
 
