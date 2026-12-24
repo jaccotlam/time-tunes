@@ -33,6 +33,12 @@ html:has(body.tt-host) { scroll-padding-bottom: 180px; }
 /* ---------- Onthul: who is still busy, and the second tap ---------- */
 .host-waiting { margin: 0 0 8px; text-align: center; font-size: .92rem; color: var(--muted); }
 .host-waiting.is-all { color: var(--good); font-weight: 700; }
+/* "Wacht tot iedereen klaar is" */
+.host-wait-main { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; text-align: center; overflow-wrap: anywhere; }
+.host-wait-main small { color: var(--muted); font-size: .92rem; }
+.host-wait-main.is-all b { color: var(--good); }
+.host-wait-actions { display: flex; gap: 8px; }
+.host-wait-actions .btn-primary { flex: 1; }
 .room-reveal { position: relative; }
 .room-reveal.is-armed {
   overflow: hidden; background: #3a2740; color: var(--mustard); border: 3px solid var(--mustard); box-shadow: none; font-size: 1.08rem; line-height: 1.25;

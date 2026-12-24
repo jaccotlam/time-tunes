@@ -1,7 +1,7 @@
 // "Samen spelen": the leader goes back one step ("Terug"). Pure, no DOM. Room objects are
 // never mutated (game.js), so a step back is simply the room as it was before the action,
 // kept in memory by whoever runs the room (server/room.mjs, host-session.js).
-import { GameError, LIVE_SETTINGS, restartQuizQuestion } from './game.js';
+import { GameError, LIVE_SETTINGS, restartQuizQuestion, lateOf, lateStamp, stampSquare } from './game.js';
 
 /** How long the leader sees "Terug". */
 export const UNDO_MS = 8000;
@@ -39,6 +39,7 @@ export function canUndo(u, room, now) {
  * The room as it was before the action. Names, avatars and the LIVE_SETTINGS are those of now.
  * Discobingo: no countdown runs on from then, and after a reveal Automodus waits for the
  * leader. Quiz in a question: the question starts again (the clock of then has run on).
+ * Squares that players chose late meanwhile are laid again.
  */
 export function applyUndo(u, room, now) {
   if (!canUndo(u, room, now)) throw new GameError('undo', 'Teruggaan kan niet meer.');
@@ -49,5 +50,23 @@ export function applyUndo(u, room, now) {
   if (game?.kind === 'disco') {
     game = { ...game, disco: { ...game.disco, autoAt: null, nextAt: null, ...(then.phase === 'revealed' ? { stay: true } : {}) } };
   }
-  return restartQuizQuestion({ ...then, players: room.players, removed: room.removed, settings, game }, now);
+  return keepLate(restartQuizQuestion({ ...then, players: room.players, removed: room.removed, settings, game }, now), room);
+}
+
+/** The squares players chose late in `from`, laid again on `room` (where that does not fit, they choose again). */
+function keepLate(room, from) {
+  const late = from.game?.disco?.late;
+  if (!late || room.game?.kind !== 'disco' || room.game.seed !== from.game.seed) return room;
+  const order = (id) => from.game.disco.placed?.[id] || 0;
+  let next = room;
+  for (const [id, e] of Object.entries(late).sort((a, b) => order(a[0]) - order(b[0]))) {
+    if (e.at == null || e.auto) continue;
+    try {
+      if (next.game.round === e.round) next = stampSquare(next, id, e.at, { joker: e.joker });
+      else if (lateOf(next.game, id)?.round === e.round) next = lateStamp(next, id, e.at, { joker: e.joker });
+    } catch (err) {
+      if (!(err instanceof GameError)) throw err;
+    }
+  }
+  return next;
 }

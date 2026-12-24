@@ -391,8 +391,7 @@ button.dq:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .disco-confirm { width: min(440px, 100%); padding: 20px; border-radius: 18px; background: var(--bg-2); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
 .disco-confirm-h { margin: 0 0 8px; font-size: 1.2rem; }
 .disco-confirm p { margin: 0 0 16px; line-height: 1.45; }
-.disco-confirm-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
-.disco-confirm-actions .btn { flex: 1 1 140px; }
+.disco-confirm-actions { display: flex; flex-direction: column; gap: 10px; }
 
 /* the bingo stop on the leader's screen */
 .disco-stop { position: relative; text-align: center; padding: 14px 12px 16px; margin-bottom: 12px; border-radius: 20px;

@@ -31,7 +31,7 @@ import {
   catsOf,
   createDiscoStage, discoLandedAt, discoController, discoAnswerHtml, discoCardHtml, cardStatsHtml, spinWaitHtml,
   discoMyResultHtml, regieHtml, discoProgressHtml, nextButtonHtml, discoLobbyHtml,
-  bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml,
+  bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml, withLate, lateText, namesText,
 } from './room-disco.js';
 import { createSwipeSpin } from './swipe-spin.js';
 import {
@@ -169,6 +169,8 @@ export function render(root, { deck: firstDeck, navigate }) {
   let msFor = '';
   let avatarOpen = false; // the spelleider who plays along picks an avatar (lobby)
   let ownJoker = null; // round in which the spelleider (playing along) switched the joker on
+  // "Wacht tot iedereen klaar is": go on by itself once every online player has chosen
+  let waiting = null; // { go, kind: 'next' | 'continue' | 'finish', round, until: end of the countdown, timer }
   // the players' reactions, small and short in a corner of this tab
   const hostFloats = createFloatLayer(document.body, { small: true, max: 5, testid: 'host-reaction' });
   const offReact = session.onReaction?.((r) => hostFloats.push(r));
@@ -440,8 +442,9 @@ export function render(root, { deck: firstDeck, navigate }) {
     } else if (vn === 'answering' && kind === 'disco') {
       region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
       const hv = session.hostView();
-      region('own', `${dctl.key()}|${landed}`, () => (hv ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw antwoord, ${esc(hv.you.name)}</h2>${landed ? discoAnswerHtml(hv, dctl.local) : spinWaitHtml()}${hv.game?.mine ? discoCardHtml(hv.game.mine, { cat: landed ? hv.game.disco.cat : null, testid: 'host-disco-card', name: hv.you.name }) : ''}</section>` : ''));
-      dock([sv.players, sv.game.disco.autoAt, sv.game.disco.autoHeld, armed?.round], () => revealCta(sv));
+      const late = lateOwn(hv);
+      region('own', late ? lateKey(late) : `${dctl.key()}|${landed}`, () => (late ? lateOwnHtml(late) : hv ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw antwoord, ${esc(hv.you.name)}</h2>${landed ? discoAnswerHtml(hv, dctl.local) : spinWaitHtml()}${hv.game?.mine ? discoCardHtml(hv.game.mine, { cat: landed ? hv.game.disco.cat : null, testid: 'host-disco-card', name: hv.you.name }) : ''}</section>` : ''));
+      dock([sv.players, sv.game.disco.lateIds, sv.game.disco.autoAt, sv.game.disco.autoHeld, armed?.round], () => revealCta(sv));
     } else if (vn === 'answering' && kind === 'quiz') {
       const now = serverNow();
       const q = sv.game.quiz;
@@ -466,9 +469,11 @@ export function render(root, { deck: firstDeck, navigate }) {
       region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
       region('main', JSON.stringify([sv.game.reveal, sv.game.disco]), () => `${sv.game.disco.bingo ? `${confettiHtml()}${bingoStopHtml(sv)}` : ''}${stagesHtml(sv.game.disco)}${regieHtml(sv)}`);
       const hv = session.hostView();
-      region('own', JSON.stringify([hv?.game?.reveal?.mine, hv?.game?.disco, hv?.game?.mine]), () => (hv?.game?.mine ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw ronde, ${esc(hv.you.name)}</h2>${discoMyResultHtml(hv)}${ownCard(hv)}</section>` : ''));
+      const late = lateOwn(hv);
+      region('own', late ? lateKey(late) : JSON.stringify([hv?.game?.reveal?.mine, hv?.game?.disco, hv?.game?.mine]), () => (late ? lateOwnHtml(late) : hv?.game?.mine ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw ronde, ${esc(hv.you.name)}</h2>${discoMyResultHtml(hv)}${ownCard(hv)}</section>` : ''));
       const canHold = canUndo();
-      dock([sv.game.disco, sv.game.reveal?.roundWinners, left(r.game), r.settings.autoPlay, canAutoPlay(), canHold], () => nextButtonHtml({ ...sv, settings: r.settings }, { left: left(r.game), now: serverNow(), autoPlay: canAutoPlay(), canHold }));
+      const wait = waiting && [chipSummary(sv.game.disco).waiting, secondsLeft(), waiting.kind];
+      dock([sv.game.disco, sv.game.reveal?.roundWinners, left(r.game), r.settings.autoPlay, canAutoPlay(), canHold, wait], () => (waiting ? waitCta(sv) : nextButtonHtml({ ...sv, settings: r.settings }, { left: left(r.game), now: serverNow(), autoPlay: canAutoPlay(), canHold })));
     } else if (vn === 'revealed') {
       region('main', JSON.stringify([r.game.results, r.game.round, sv.players]), () => revealedHtml(sv));
       const hv = session.hostView();
@@ -486,12 +491,13 @@ export function render(root, { deck: firstDeck, navigate }) {
   /** What the tap guards, the pending removal and the overlays follow, before anything is drawn. */
   function syncHostState(vn) {
     const r = session.room;
-    if (!r) { dockGuard.reset(); disarm(); menuOpen = false; locked = false; dropRemoval(); return; }
+    if (!r) { dockGuard.reset(); disarm(); stopWaiting(); menuOpen = false; locked = false; dropRemoval(); return; }
     if (removal && !r.players.some((p) => p.id === removal.id)) dropRemoval();
     if (locked && !ROUND_PHASES.has(vn) && vn !== 'won') locked = false; // back in the lobby
     const sv = spectator();
     if (!sv) return;
     if (armed && (vn !== 'answering' || r.game.round !== armed.round || everyoneReady(sv))) disarm();
+    syncWaiting(sv);
     // the main button: locked for a moment whenever it starts to do something else
     const [key, ms] = dockKey(vn, sv);
     dockGuard.update(key, ms);
@@ -509,6 +515,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     if (vn === 'lobby' || vn === 'won') return [vn, SETTLE_MS];
     if (vn === 'answering') return [`reveal|${g.round}`, SETTLE_MS];
     const d = g.kind === 'disco' ? g.disco : null;
+    if (waiting) return [`wait|${g.round}`, SETTLE_MS];
     if (d?.bingo) return [`bingostop|${g.round}|${d.bingo.win}|${(d.doubts || []).length ? 'doubts' : ''}`, SETTLE_BINGO_MS];
     return [`${(d?.doubts || []).length ? 'doubts' : 'next'}|${g.round}`, SETTLE_MS];
   }
@@ -943,8 +950,9 @@ export function render(root, { deck: firstDeck, navigate }) {
   }
 
   /** "Nog bezig: Bram, Cas" or "Iedereen is klaar". */
-  function waitingHtml(online) {
-    const busy = online.filter((p) => !p.answered).map((p) => p.name);
+  function waitingHtml(online, lateIds = []) {
+    const late = new Set(lateIds);
+    const busy = online.filter((p) => !p.answered).map((p) => (late.has(p.id) ? `${p.name} (kiest nog een vakje)` : p.name));
     const rest = busy.length - 3;
     const names = rest > 0 ? `${busy.slice(0, 3).join(', ')} en ${rest} ${rest === 1 ? 'andere' : 'anderen'}` : busy.join(', ');
     const text = !online.length ? 'Er is nu niemand online' : busy.length ? `Nog bezig: ${names}` : 'Iedereen is klaar';
@@ -973,25 +981,94 @@ export function render(root, { deck: firstDeck, navigate }) {
     const label = ready ? 'Iedereen is klaar: onthul!' : sure ? armedText(online) : `Onthul (${done}/${online.length})`;
     const drain = sure ? `<span class="room-reveal-drain" aria-hidden="true"><i style="animation-duration:${ARM_MS}ms;animation-delay:${armed.until - ARM_MS - Date.now()}ms"></i></span>` : '';
     return `<div class="sticky-cta">
-      ${auto}${held}${waitingHtml(online)}
+      ${auto}${held}${waitingHtml(online, d?.lateIds)}
       <button class="btn btn-primary btn-xl room-reveal ${ready ? 'is-ready' : ''}${sure ? ' is-armed' : ''}" type="button" data-action="reveal" data-testid="room-reveal" data-ready="${ready}"${sure ? ' data-armed="true"' : ''}>${sure ? '' : icons.eye}<span aria-live="polite">${esc(label)}</span>${drain}</button>
     </div>`;
   }
 
   /**
    * Discobingo: going on while online players still have to lay their chip asks first (an
-   * in-app dialog naming them); away players and an empty list never ask. Then `go()`.
+   * in-app dialog naming them); away players and an empty list never ask. Then `go()`, now or
+   * once everybody has chosen ("Wacht tot iedereen klaar is").
    */
-  function goOnChecked(go) {
+  function goOnChecked(go, kind = 'next') {
     const sv = spectator();
-    const waiting = sv?.game?.disco ? chipSummary(sv.game.disco).waiting : [];
-    if (!waiting.length) { go(); return; }
+    const names = sv?.game?.disco ? chipSummary(sv.game.disco).waiting : [];
+    if (!names.length) { go(); return; }
     if (confirming) return;
     confirming = true;
-    confirmGoOn(waiting, { host: root.querySelector('[data-testid="screen-room-host"]') || root }).then((ok) => {
+    const round = session.room.game.round;
+    // the game ends here: nobody keeps choosing, their chip is placed for them
+    const auto = kind === 'finish' || !left(session.room.game);
+    confirmGoOn(names, { auto, host: root.querySelector('[data-testid="screen-room-host"]') || root }).then((choice) => {
       confirming = false;
-      if (ok && session?.room?.phase === 'revealed') go();
+      if (!choice || session?.room?.phase !== 'revealed' || session.room.game.round !== round) return;
+      if (choice === 'go') { go(); return; }
+      waiting = { go, kind, round, until: 0, timer: 0 };
+      startedHere = true;
+      player.unlock(); // inside the tap: the next song may start by itself
+      draw();
     });
+  }
+
+  // ---------- "Wacht tot iedereen klaar is" ----------
+  const GO_ON_MS = 3000; // a chip may still be moved
+  const WAIT_WORDS = { next: 'Volgend nummer', continue: 'Verder spelen', finish: 'Prijsuitreiking' };
+  const secondsLeft = () => (waiting?.until ? Math.max(1, Math.ceil((waiting.until - Date.now()) / 1000)) : 0);
+
+  function stopWaiting() {
+    clearTimeout(waiting?.timer);
+    waiting = null;
+  }
+
+  /** Before every draw: stop when the moment is gone, count down once nobody chooses. */
+  function syncWaiting(sv) {
+    if (!waiting) return;
+    const r = session.room;
+    const d = sv.game.kind === 'disco' ? sv.game.disco : null;
+    const gone = !d || r.phase !== 'revealed' || r.game.round !== waiting.round || !leads() || (d.doubts || []).length
+      || (waiting.kind === 'next' && d.bingo) || (waiting.kind !== 'next' && !d.bingo);
+    if (gone) { stopWaiting(); return; }
+    // Automodus may not go on over the heads of those still choosing
+    if (Number.isFinite(d.nextAt)) guard(() => session.hold());
+    clearTimeout(waiting.timer);
+    if (chipSummary(d).waiting.length) { waiting.until = 0; return; }
+    if (!waiting.until) waiting.until = Date.now() + GO_ON_MS;
+    const ms = waiting.until - Date.now();
+    // one draw per second for the number, then go
+    waiting.timer = setTimeout(() => { if (waiting && Date.now() >= waiting.until) goOnNow(); else draw(); }, ms > 0 ? (ms % 1000 || 1000) + 5 : 0);
+  }
+
+  function goOnNow() {
+    const go = waiting?.go;
+    stopWaiting();
+    if (go) go();
+    draw();
+  }
+
+  function waitCta(sv) {
+    const names = chipSummary(sv.game.disco).waiting;
+    const n = secondsLeft();
+    return `<div class="sticky-cta host-wait" data-testid="disco-wait-all" data-ready="${!names.length}">
+      <p class="host-wait-main${names.length ? '' : ' is-all'}" role="status" data-testid="disco-wait-text">${names.length
+    ? `<b>Wacht op ${esc(namesText(names))}…</b><small>Daarna gaat het vanzelf door.</small>`
+    : `<b>Iedereen klaar!</b><small>${WAIT_WORDS[waiting.kind]} over ${n}…</small>`}</p>
+      <div class="host-wait-actions">
+        <button class="btn btn-primary" type="button" data-action="disco-wait-go" data-testid="disco-wait-go">Toch nu doorgaan</button>
+        <button class="btn btn-ghost" type="button" data-action="disco-wait-stop" data-testid="disco-wait-stop">Stop</button>
+      </div>
+    </div>`;
+  }
+
+  // ---------- the leader who plays along, still choosing for an earlier round ----------
+  /** The late view of the own host view, or null. */
+  function lateOwn(hv) {
+    const v = withLate(hv);
+    return v && v !== hv ? v : null;
+  }
+  const lateKey = (v) => JSON.stringify(['late', v.lateNow, v.game.round, v.game.disco.choosable, v.game.disco.jokerSquares, v.game.disco.canKeep, v.game.mine, ownJoker, session.room.phase]);
+  function lateOwnHtml(v) {
+    return `<section class="host-own" data-testid="host-own" data-late="true"><h2 class="room-h">Kies eerst je vakje, ${esc(v.you.name)}</h2><p class="muted small" data-testid="disco-late">${esc(lateText(v, session.room.phase))}</p>${discoMyResultHtml(v)}${ownCard(v)}</section>`;
   }
 
   function hostResults(sv) {
@@ -1033,8 +1110,10 @@ export function render(root, { deck: firstDeck, navigate }) {
       // a "troostvakje" (for "weet ik niet"): every open square, no joker involved
       const gift = hv.phase === 'revealed' && !!d.gift;
       const choosing = (right || gift) && (d.choosable.length > 0 || jokerOn);
+      const keep = right && d.canKeep
+        ? '<button type="button" class="btn btn-small btn-ghost" data-action="host-joker-keep" data-testid="disco-joker-keep">Joker bewaren</button>' : '';
       const toggle = right && (d.jokerSquares || []).length > 0 && !g.mine.bingo
-        ? `<p class="host-joker"><button type="button" class="btn btn-small btn-ghost" data-action="host-joker" data-testid="host-joker-toggle" data-on="${jokerOn}" aria-pressed="${jokerOn}">🃏 ${onJoker ? 'Joker terug' : jokerOn ? 'Joker uit' : 'Zet joker in'}</button>
+        ? `<p class="host-joker"><button type="button" class="btn btn-small btn-ghost" data-action="host-joker" data-testid="host-joker-toggle" data-on="${jokerOn}" aria-pressed="${jokerOn}">🃏 ${onJoker ? 'Joker terug' : jokerOn ? 'Joker uit' : 'Zet joker in'}</button>${keep}
           <small class="muted">${onJoker ? 'Je joker is weg zodra de volgende ronde begint; verplaats je fiche terug om hem te houden.' : 'Met je joker mag je fiche op elke kleur.'}</small></p>` : '';
       return `${toggle}${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable, joker: jokerOn ? d.jokerSquares : [], jokerChips: onJoker ? [d.choice] : [], choice: d.choice, cat: gift ? null : d.cat, testid: 'host-disco-card', name: hv.you?.name })}${cardStatsHtml(g.mine, d.win)}`;
     }
@@ -1124,8 +1203,8 @@ export function render(root, { deck: firstDeck, navigate }) {
     }
     const sq = e.target.closest('[data-action="disco-stamp"]');
     if (sq && root.contains(sq)) {
-      const hv = session.hostView();
-      if (session.room?.phase === 'revealed' && hv?.game?.disco && Number(sq.dataset.index) !== hv.game.disco.choice) { guard(() => session.stamp(Number(sq.dataset.index), sq.dataset.joker === 'true' ? { joker: true } : undefined)); vibrate(25); }
+      const hv = withLate(session.hostView()); // a chip from an earlier round may be laid during the next
+      if (hv?.phase === 'revealed' && hv.game?.disco && Number(sq.dataset.index) !== hv.game.disco.choice) { guard(() => session.stamp(Number(sq.dataset.index), sq.dataset.joker === 'true' ? { joker: true } : undefined)); vibrate(25); }
       return;
     }
     if (session.room?.phase === 'answering' && inDisco() && e.target.closest('[data-testid="host-own"]')) { if (dctl.onClick(e)) return; } else if (session.room?.phase === 'answering' && session.room.game?.kind !== 'quiz' && e.target.closest('[data-testid="host-own"]') && ctl.onClick(e)) return;
@@ -1158,15 +1237,18 @@ export function render(root, { deck: firstDeck, navigate }) {
         draw();
         break;
       case 'host-joker': {
-        const hv = session.hostView();
+        const hv = withLate(session.hostView());
         const g = hv?.game;
-        if (g?.disco && session.room?.phase === 'revealed') {
+        if (g?.disco && hv.phase === 'revealed') {
           if (Number.isInteger(g.disco.choice) && g.mine.card[g.disco.choice] !== g.disco.cat) { guard(() => session.stamp(null)); ownJoker = null; } else ownJoker = ownJoker === g.round ? null : g.round;
           keys.own = null;
           draw();
         }
         break;
       }
+      case 'host-joker-keep': guard(() => session.keepJoker()); vibrate(15); break;
+      case 'disco-wait-go': goOnNow(); break;
+      case 'disco-wait-stop': stopWaiting(); draw(); break;
       case 'sheet-close':
         if (a.classList.contains('sheet-backdrop') && e.target !== a) return;
         sheetOpen = false; draw(); break;
@@ -1213,10 +1295,10 @@ export function render(root, { deck: firstDeck, navigate }) {
       case 'disco-hold': guard(() => session.hold()); break;
       case 'disco-continue': {
         const win = a.dataset.win;
-        goOnChecked(() => { flushRemoval(); startedHere = true; player.unlock(); guard(() => session.goOn(win)); window.scrollTo(0, 0); });
+        goOnChecked(() => { flushRemoval(); startedHere = true; player.unlock(); guard(() => session.goOn(win)); window.scrollTo(0, 0); }, 'continue');
         break;
       }
-      case 'disco-finish': goOnChecked(() => { flushRemoval(); guard(() => session.finish()); }); break;
+      case 'disco-finish': goOnChecked(() => { flushRemoval(); guard(() => session.finish()); }, 'finish'); break;
       case 'lobby': stopGame(); break;
       case 'remove': removeLater(a.dataset.id, a.dataset.name); break;
       case 'retry': session.retry(); break;
@@ -1364,6 +1446,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     window.removeEventListener('pagehide', flushRemoval);
     flushRemoval(); // leaving the screen: "Toch niet" is gone, so it happens now
     hold.destroy();
+    stopWaiting();
     dockGuard.destroy();
     rowsGuard.destroy();
     disarm();

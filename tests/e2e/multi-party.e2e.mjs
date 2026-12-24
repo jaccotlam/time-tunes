@@ -906,7 +906,7 @@ async function discoGame(browser, rooms, server) {
     } else if (round === 4) {
       await jokerStory(R, S, stamps);
     } else if (rightNames.includes('Anouk')) await stampNow('Anouk', finish ? 'best' : 'avoid');
-    // Bram does not choose in round 4: the spelleider's next round places his chip
+    // Bram does not choose in round 4: he keeps the choose screen when the spelleider goes on
     if (rightNames.includes('Bram') && round !== 4) await stampNow('Bram', finish ? 'best' : 'avoid');
     if (rightNames.includes('Cas')) await stampNow('Cas', finish ? 'best' : 'avoid');
     // tv ranking: every 3rd round, a few seconds after the reveal: the marks on the standings
@@ -945,17 +945,22 @@ async function discoGame(browser, rooms, server) {
     }
     const beforeNext = { Bram: (await pview(P.Bram)).game.mine };
     if (round === 4) {
-      // the automatic placement for Bram (he did not choose): his joker is not spent
+      // Bram has not chosen yet (he does after the spelleider went on): his joker is not spent
       assert((await pview(P.Bram)).game.disco.choice == null, 'round 4: Bram has not chosen a square');
     }
     // the second display (and the host) saw it all
     await goOnHost(H, stopNow ? 'disco-finish' : 'room-next');
     if (round === 4) {
       await P.Bram.page.waitForFunction(() => window.__ttRoom.session.view.phase === 'answering' && window.__ttRoom.session.view.game.round === 5, null, { timeout: 15000 });
+      // the chip stayed his to lay: now, during round 5
+      const late = (await pview(P.Bram)).game.disco.late;
+      assert(late?.round === 4 && JSON.stringify((await pview(P.Bram)).game.mine.marks) === JSON.stringify(beforeNext.Bram.marks), 'round 4: going on places nothing for Bram, he still chooses');
+      await P.Bram.page.locator(`[data-testid="disco-card"] [data-testid="disco-sq-${late.choosable[0]}"]`).click();
+      await P.Bram.page.waitForFunction(() => !window.__ttRoom.session.view.game.disco.late);
       const bv = await pview(P.Bram);
       const idx = bv.game.mine.marks.findIndex((m, i) => m != null && beforeNext.Bram.marks[i] == null);
-      assert(idx >= 0 && bv.game.mine.card[idx] === cat, `round 4: the automatic placement put Bram's chip on a ${cat} square (${idx})`);
-      assert(bv.game.mine.jokers === 1 && bv.game.mine.streak === 4, `round 4: the automatic placement did not spend Bram's joker (jokers ${bv.game.mine.jokers}, 🔥${bv.game.mine.streak})`);
+      assert(idx >= 0 && bv.game.mine.card[idx] === cat, `round 4: Bram's late chip lies on a ${cat} square (${idx})`);
+      assert(bv.game.mine.jokers === 1 && bv.game.mine.streak === 4, `round 4: the late chip did not spend Bram's joker (jokers ${bv.game.mine.jokers}, 🔥${bv.game.mine.streak})`);
       const av = await pview(P.Anouk);
       assert(av.game.mine.jokers === 0 && av.game.mine.card[S.jokerSq] !== cat && av.game.mine.marks[S.jokerSq] != null, 'round 4: Anouk\'s joker stays spent after the next round starts: the chip is still on the other colour');
     }

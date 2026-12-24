@@ -9,8 +9,8 @@
 //     about the running song or another player's typed text on a phone before the reveal. The
 //     four kinds of answer (Exact jaar included), a typo that is right at once, near-misses that
 //     wait for the spelleider (Goed / Fout, "Beslis eerst"), flips both ways, choosing and
-//     moving a square, the "nog geen fiche" dialog and the automatic placement when the
-//     spelleider goes on anyway, reloads, the bingo stop ending in the prizes, "Nog een potje".
+//     moving a square, the "nog geen fiche" dialog and the chip that stays to choose when the
+//     spelleider goes on anyway (multi-late.e2e.mjs has the rest of that), reloads, the bingo stop ending in the prizes, "Nog een potje".
 //     The automatic reveal is switched off in the lobby here (the spelleider reveals);
 //  3. a short game with the spelleider playing along on a phone-sized screen;
 //  4. "2 lijnen" through a fast path (answers sent through the page's own session, no waiting
@@ -200,6 +200,18 @@ async function stamp(page, { host = false, move = false } = {}) {
   }, [pick, host]);
   return pick;
 }
+/**
+ * The spelleider went on while this phone still had to choose: lay that chip now (on `want`
+ * when it may), or keep the joker. Returns the square.
+ */
+async function layLate(page, want = null) {
+  const late = (await pview(page))?.game?.disco?.late;
+  if (!late) return null;
+  const i = late.jokerOnly ? null : late.choosable.includes(want) ? want : late.choosable[0];
+  await page.getByTestId(i == null ? 'disco-joker-keep' : `disco-sq-${i}`).click();
+  await page.waitForFunction(() => !window.__ttRoom.session.view.game.disco.late && document.querySelector('[data-testid="disco-choose"]')?.dataset.state !== 'late-placed');
+  return i;
+}
 const sq = (page, i, card = 'disco-card') => page.locator(`[data-testid="${card}"] [data-testid="disco-sq-${i}"]`);
 const rowOf = async (H, name) => Number(await H.locator(`[data-testid="disco-regie-row"][data-name="${name}"]`).getAttribute('data-row'));
 const verdictOnPhone = (page, v) => page.locator(`[data-testid="disco-verdict"][data-verdict="${v}"]`).waitFor({ timeout: 10000 });
@@ -219,12 +231,15 @@ async function autoOff(H) {
 
 /**
  * The spelleider goes on (`testid`: room-next, disco-go-line2 / -full, disco-finish). When an
- * online player still has to lay a chip, the in-app dialog names them: `wait` taps "Wacht nog"
- * and returns false; otherwise "Toch doorgaan". Away players never cause it.
+ * online player still has to lay a chip, the in-app dialog names them: `wait` taps "Wacht tot
+ * iedereen klaar is", then "Stop", and returns false; otherwise "Toch doorgaan". Away players
+ * never cause it.
  */
 async function goOn(H, testid = 'room-next', { wait = false, shotName = '' } = {}) {
   const chips = (await hspec(H)).game.disco.chips || [];
   const waiting = chips.filter((c) => c.state === 'choosing').map((c) => c.name);
+  // the game ends here: the dialog says the chip is placed for them
+  const ends = testid === 'disco-finish' || (testid === 'room-next' && await H.getByTestId(testid).getAttribute('data-state') === 'pile');
   await H.getByTestId(testid).click();
   if (!waiting.length) {
     assert(await H.getByTestId('disco-confirm').count() === 0, `nobody online left to choose: no dialog (${testid})`);
@@ -233,12 +248,15 @@ async function goOn(H, testid = 'room-next', { wait = false, shotName = '' } = {
   const dlg = H.getByTestId('disco-confirm');
   await dlg.waitFor({ timeout: 5000 });
   const text = await H.getByTestId('disco-confirm-text').textContent();
-  assert(waiting.every((n) => text.includes(n)) && /nog geen fiche gelegd\. Toch doorgaan\?/.test(text) && /automatisch gelegd/.test(text), `the dialog names who still chooses: "${text}"`);
-  assert(await H.evaluate(() => document.activeElement?.dataset?.testid) === 'disco-confirm-wait', 'the dialog has the focus on "Wacht nog" (keyboard)');
+  assert(waiting.every((n) => text.includes(n)) && /nog een vakje\. Toch doorgaan\?/.test(text) && (ends ? /automatisch gelegd/ : /gewoon verder/).test(text), `the dialog names who still chooses: "${text}"`);
+  assert(await H.evaluate(() => document.activeElement?.dataset?.testid) === 'disco-confirm-wait', 'the dialog has the focus on "Wacht tot iedereen klaar is" (keyboard)');
   if (shotName) await shot(H, shotName);
   if (wait) {
     await H.getByTestId('disco-confirm-wait').click();
     await dlg.waitFor({ state: 'detached' });
+    await H.getByTestId('disco-wait-all').waitFor();
+    await H.getByTestId('disco-wait-stop').click();
+    await H.getByTestId(testid).waitFor();
     return false;
   }
   await H.getByTestId('disco-confirm-go').click();
@@ -305,7 +323,7 @@ async function wholeGame(browser, rooms, server) {
 
   const kinds = new Set();
   const cats = [];
-  const S = { typo: false, goodDoubt: false, badDoubt: false, flipOff: false, flipGrant: false, moved: false, reloadAnswering: false, reloadRevealed: false, auto: 0, near: false, fadeOut: false, dialog: false, exactShot: false };
+  const S = { typo: false, goodDoubt: false, badDoubt: false, flipOff: false, flipGrant: false, moved: false, reloadAnswering: false, reloadRevealed: false, late: 0, near: false, fadeOut: false, dialog: false, exactShot: false };
   let last = 0;
   for (let round = 1; round <= 30; round++) {
     last = round;
@@ -530,7 +548,7 @@ async function wholeGame(browser, rooms, server) {
       from = mark(); // Cas has no frames of the rounds before
     }
 
-    // ----- the spelleider moves on; right answers without a chosen square are placed automatically -----
+    // ----- the spelleider moves on; a right answer without a chosen square stays to be chosen -----
     const vb0 = await pview(B);
     const bAuto = vb0.game.reveal.mine.correct && vb0.game.disco.choice == null && !vb0.game.disco.noSquare && !vb0.game.disco.waitingForHost;
     const marks0 = vb0.game.mine.marks.slice();
@@ -572,11 +590,11 @@ async function wholeGame(browser, rooms, server) {
       assert(state === 'spin' && /Draai de discobal/.test(label), `round ${round}: the button reads "Draai de discobal" (${label})`);
       from = mark();
       const oldCard = await H.evaluate(() => document.getElementById('player')?.dataset.card);
-      // Bram still has to choose: the dialog first (once "Wacht nog", then "Toch doorgaan")
+      // Bram still has to choose: the dialog first (once "Wacht …" and "Stop", then "Toch doorgaan")
       if (bAuto && !S.dialog) {
         S.dialog = true;
-        assert(await goOn(H, 'room-next', { wait: true, shotName: 'disco-17b-host-dialog' }) === false, '"Wacht nog": nothing happens');
-        assert((await hroom(H)).phase === 'revealed' && (await hroom(H)).game.round === round, '"Wacht nog": still this round');
+        assert(await goOn(H, 'room-next', { wait: true, shotName: 'disco-17b-host-dialog' }) === false, '"Wacht tot iedereen klaar is", "Stop": nothing happens');
+        assert((await hroom(H)).phase === 'revealed' && (await hroom(H)).game.round === round, '"Stop": still this round');
       }
       await goOn(H);
       if (!S.fadeOut && oldCard) {
@@ -587,16 +605,27 @@ async function wholeGame(browser, rooms, server) {
       }
       await H.waitForFunction((r) => { const s = window.__ttHost.session; return s.room.phase === 'won' || s.room.game.round > r; }, round, { timeout: 15000 });
     }
-    if (bAuto) {
-      const vb1 = await pview(B);
-      const now = vb1.game.mine.marks;
-      const added = now.map((m, i) => (m != null && marks0[i] == null ? i : -1)).filter((i) => i >= 0);
-      assert(added.length === 1 && added[0] === wantAuto, `moving on placed Bram's right answer on the best square (${wantAuto}) by itself`);
-      S.auto++;
+    const added = async () => (await pview(B)).game.mine.marks.map((m, i) => (m != null && marks0[i] == null ? i : -1)).filter((i) => i >= 0);
+    const over = (await hroom(H)).phase === 'won';
+    if (bAuto && over) {
+      await B.waitForFunction(() => window.__ttRoom.session.view.phase === 'won');
+      const got = await added();
+      assert(got.length === 1 && got[0] === wantAuto, `the game ends: Bram's right answer is placed on the best square (${wantAuto}) by itself`);
     }
-    if ((await hroom(H)).phase === 'won') break;
+    if (over) break;
+    // who still had to choose does so now, then plays the running round
+    const next = (await hroom(H)).game.round;
+    await Promise.all(phones().map((p) => p.page.waitForFunction((r) => window.__ttRoom.session.view.game.round === r, next)));
+    if (bAuto && next > round) {
+      assert((await pview(B)).game.disco.late?.round === round && (await added()).length === 0, `round ${round}: moving on places nothing for Bram, he still chooses`);
+      await layLate(B, wantAuto);
+      const got = await added();
+      assert(got.length === 1 && got[0] === wantAuto, `round ${next}: Bram lays the chip of round ${round} (${wantAuto})`);
+      S.late++;
+    }
+    for (const p of phones()) await layLate(p.page);
   }
-  assert(S.auto >= 1, 'at least one automatic placement was checked');
+  assert(S.late >= 1, 'at least one chip laid after the spelleider went on was checked');
   assert(S.typo && S.near && S.goodDoubt && S.badDoubt && S.flipOff && S.flipGrant && S.moved && S.reloadAnswering && S.reloadRevealed && S.fadeOut && S.dialog && S.exactShot, `every scenario happened (${JSON.stringify(S)})`);
   assert(['exact', 'artist', 'year', 'title'].every((k) => kinds.has(k)), `the four kinds of answer were played (${cats.join(', ')})`);
   assert(cats.every((c, i) => i === 0 || c !== cats[i - 1]), `never the same category twice in a row (${cats.join(', ')})`);
@@ -862,7 +891,7 @@ async function bingoStages(browser, rooms, server) {
   assert(/Bram/.test(await D.getByTestId('screen-pending').textContent()), 'the tv says the same: Bram still chooses');
   await shot(H, 'disco-33-host-chips');
   await shot(D, 'disco-34-tv-chips');
-  assert(await goOn(H, 'room-next', { wait: true, shotName: 'disco-35-host-dialog' }) === false, '"Wacht nog" keeps the round');
+  assert(await goOn(H, 'room-next', { wait: true, shotName: 'disco-35-host-dialog' }) === false, '"Wacht tot iedereen klaar is" and "Stop" keep the round');
   await stamp(B);
   await H.locator('[data-testid="disco-chips-summary"].is-all').waitFor();
   assert(/Iedereen heeft een fiche gelegd/.test(await sum.textContent()), 'the summary turns green: "Iedereen heeft een fiche gelegd"');

@@ -336,7 +336,7 @@ export class RoomHub {
       room = G.armAutoNext(room, t);
       if (G.autoNextNow(room, t)) {
         const before = room;
-        room = G.nextRound(room, { now: t });
+        room = G.nextRound(room, { now: t, online: this.presence() });
         this.setUndo(before, 'next', s.played);
       }
     }
@@ -662,11 +662,17 @@ export class RoomHub {
       case 'avatar': s.room = G.setAvatar(r, mid, m.avatar); break;
       case 'react': this.react(mid, m); return; // never stored, nothing else changes
       case 'stamp': {
-        if (!r.game || m.round !== r.game.round) return; // a choice for an earlier round
+        // a square of an earlier round (`disco.late`) comes with that round's number
+        const mine = G.own(r.game?.disco?.late, mid);
+        const late = !!mine && m.round === mine.round;
+        if (!r.game || (!late && m.round !== r.game.round)) return; // a choice for an earlier round
+        if (late && mine.at != null) return; // chosen already: a double tap
+        if (m.keep === true) { s.room = G.keepJoker(r, mid); break; }
         const index = m.index === null ? null : Number.isInteger(m.index) && m.index >= 0 && m.index < 25 ? m.index : undefined;
         if (index === undefined) throw new G.GameError('answer', 'Kies een vakje.');
         if (m.joker !== undefined && typeof m.joker !== 'boolean') throw new G.GameError('answer', 'Kies een vakje.');
-        s.room = G.stampSquare(r, mid, index, { joker: m.joker === true });
+        if (late && index === null) return;
+        s.room = (late ? G.lateStamp : G.stampSquare)(r, mid, index, { joker: m.joker === true });
         break;
       }
       case 'judge': {
@@ -755,7 +761,7 @@ export class RoomHub {
         break;
       }
       case 'next':
-        s.room = G.nextRound(r, { now: this.now() });
+        s.room = G.nextRound(r, { now: this.now(), online: this.presence() });
         this.setUndo(r, 'next', s.played);
         break;
       // Discobingo: "Wacht nog" (no automatic reveal this round), and the bingo stop's choices
@@ -769,7 +775,7 @@ export class RoomHub {
         break;
       case 'continue':
         if (typeof m.win !== 'string') throw new G.GameError('answer', 'Kies 2 lijnen of een volle kaart.');
-        s.room = G.continueGame(r, m.win, { now: this.now() });
+        s.room = G.continueGame(r, m.win, { now: this.now(), online: this.presence() });
         this.setUndo(r, 'continue', s.played);
         break;
       case 'finish':
@@ -1139,7 +1145,7 @@ export class RoomHub {
   maybeBackup(connId) {
     const s = this.state;
     const g = s.room.game;
-    const key = JSON.stringify([s.room.phase, g?.round, g?.seed, s.room.players.map((p) => p.id), s.room.removed.length, s.room.settings, s.leaderId, g?.results && Object.values(g.results).map((x) => x.verdict ?? x.correct), g?.disco?.choices, g?.disco?.win, g?.disco?.stages?.length]);
+    const key = JSON.stringify([s.room.phase, g?.round, g?.seed, s.room.players.map((p) => p.id), s.room.removed.length, s.room.settings, s.leaderId, g?.results && Object.values(g.results).map((x) => x.verdict ?? x.correct), g?.disco?.choices, g?.disco?.win, g?.disco?.stages?.length, g?.disco?.late, g?.disco?.keep]);
     if (key === this.backupKey) return;
     this.backupKey = key;
     // A game from the mix holds other players' favourites: those never go to the owner's

@@ -137,7 +137,13 @@ test('disco op de server: weergave per ontvanger, stempelen, oordelen, volgende 
   const nv = b.view();
   assert.equal(nv.phase, 'answering');
   assert.equal(nv.game.disco.spin, 2);
-  assert.equal(nv.game.mine.stamped, 1, 'Bram automatisch geplaatst');
+  // Bram is online: he keeps choosing while the next song plays
+  assert.equal(nv.game.mine.stamped, 0, 'niets automatisch geplaatst');
+  assert.equal(nv.game.disco.late.round, 1);
+  b.send({ t: 'stamp', round: 1, index: nv.game.disco.late.choosable[0] });
+  await flush();
+  assert.equal(b.view().game.mine.stamped, 1);
+  assert.equal(b.view().game.disco.late, null);
   assert.notEqual(nv.game.disco.cat, rv.game.disco.cat, 'nooit twee keer dezelfde categorie achter elkaar');
 });
 
@@ -182,6 +188,8 @@ test('disco: twijfel blokkeert de volgende ronde tot de spelleider Goed of Fout 
   host.send({ t: 'next' });
   await flush();
   assert.equal(a.view().phase, 'answering');
+  a.send({ t: 'stamp', round: a.view().game.disco.late.round, index: a.view().game.disco.late.choosable[0] });
+  await flush();
   assert.equal(a.view().game.mine.stamped, 1);
 });
 

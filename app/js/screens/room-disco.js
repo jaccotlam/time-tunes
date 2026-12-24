@@ -484,6 +484,45 @@ export function spinWaitHtml() {
   return `<div class="listen-hint disco-wait" data-testid="disco-wait">${icons.music}<span>De discobal kiest de vraag. Zo meteen begint de muziek.</span></div>`;
 }
 
+/* ---------- a chip from an earlier round ---------- */
+
+/**
+ * The spelleider went on while this player still had to choose (game.disco.late): the view as
+ * it looked just after that round's reveal, so the choose screen stays exactly as it was.
+ * `lateNow` is the real round. Any other view comes back unchanged.
+ */
+export function withLate(view) {
+  const g = view?.game;
+  const late = g?.disco?.late;
+  if (!late || !g.mine || (view.phase !== 'answering' && view.phase !== 'revealed')) return view;
+  const jokerOnly = !!late.jokerOnly;
+  return {
+    ...view,
+    phase: 'revealed',
+    lateNow: g.round,
+    game: {
+      ...g,
+      round: late.round,
+      disco: {
+        ...g.disco,
+        cat: late.cat, spunAt: late.spunAt, gift: late.gift, choosable: late.choosable || [], jokerSquares: late.jokerSquares || [],
+        choice: null, bingo: null, nextAt: null, waitingForHost: false, noSquare: jokerOnly, canKeep: jokerOnly,
+      },
+      reveal: { ...(g.reveal || {}), mine: { correct: !late.gift, pass: late.gift, verdict: late.gift ? null : 'right', cat: late.cat } },
+    },
+  };
+}
+
+/** Under the card while a player still chooses for an earlier round (`view`: from withLate). */
+export function lateText(view, phase) {
+  return phase === 'revealed'
+    ? `Ronde ${view.lateNow} is al onthuld. Kies eerst je vakje.`
+    : `Ronde ${view.lateNow} is begonnen. Kies eerst je vakje, dan doe je meteen mee.`;
+}
+
+/** Only the joker is left: no open square of the colour (`cat`). */
+export const keepText = (cat) => `Geen open ${catShort(cat)}-vakje meer. Zet je joker in of bewaar hem.`;
+
 /* ---------- after the reveal ---------- */
 
 const VERDICT = {
@@ -494,6 +533,7 @@ const VERDICT = {
 
 /** Literal answer of a result entry (reveal.results[]). */
 export function resultWords(r) {
+  if (r.busy) return 'koos nog een vakje';
   if (r.none) return 'geen antwoord';
   if (r.pass) return 'weet ik niet';
   if (r.guess != null) return String(r.guess);
@@ -517,10 +557,11 @@ export function discoMyResultHtml(view) {
   if (!r || !g.mine) return '';
   const d = g.disco;
   const v = d.waitingForHost ? 'doubt' : verdictOf(r);
-  const text = { none: 'Je hebt niet geantwoord', pass: 'Je wist het niet', doubt: 'De spelleider kijkt naar je antwoord…', right: 'Goed!', wrong: 'Helaas, fout' }[v];
+  const text = { none: r.busy ? 'Gemist: je was nog een vakje aan het kiezen' : 'Je hebt niet geantwoord', pass: 'Je wist het niet', doubt: 'De spelleider kijkt naar je antwoord…', right: 'Goed!', wrong: 'Helaas, fout' }[v];
   const cls = v === 'right' ? 'is-good' : v === 'wrong' ? 'is-bad' : v === 'doubt' ? 'is-doubt' : 'is-none';
   let explain = '';
-  if (!r.none && !r.pass) {
+  // a late choice has a verdict but no answer to repeat
+  if (!r.none && !r.pass && (r.guess != null || r.pick != null || r.text != null)) {
     explain = esc(mineSentence(r, view));
     if (r.decided && r.auto === 'doubt' && v !== 'doubt') explain += ` De spelleider keurde het ${v === 'right' ? 'goed' : 'af'}.`;
     else if (r.overridden) explain += ' De spelleider heeft het oordeel omgedraaid.';
@@ -544,6 +585,7 @@ function chooseHtml(view) {
     return `<p class="disco-bingo" data-testid="disco-bingo" role="status">BINGO!</p>
       <p class="disco-choose" data-testid="disco-choose" data-state="bingo">Je hebt ${esc(winText(d.win))}. Je fiche ligt vast; het spel staat stil tot de spelleider kiest.</p>`;
   }
+  if (d.canKeep) return `<p class="disco-choose is-todo" data-testid="disco-choose" data-state="joker-or-keep"><span>${esc(keepText(cat))}</span></p>`;
   if (d.noSquare) return `<p class="disco-choose is-none" data-testid="disco-choose" data-state="nosquare">${catChip(cat)} <span>Geen open vakje van deze kleur meer: je hoeft niets af te stempelen.</span></p>`;
   if (d.gift && d.choice == null) return `<p class="disco-choose is-todo" data-testid="disco-choose" data-state="gift"><span data-testid="disco-gift">🎁 <b>Troostvakje!</b> Kies zelf een open vakje, elke kleur mag.</span></p>`;
   if (d.gift) return `<p class="disco-choose is-done" data-testid="disco-choose" data-state="chosen">${icons.check}<span>Fiche gelegd! Ander vakje? Tik erop.</span></p>`;
@@ -557,6 +599,8 @@ export const isWinner = (view) => !!view.you && !!(view.game?.disco?.bingo?.winn
 /* ---------- chips after the reveal: who has laid one ---------- */
 
 const CHIP_WORD = { placed: 'fiche gelegd ✓', choosing: 'kiest nog…', away: 'weg: wordt automatisch gelegd', doubt: 'spelleider beslist' };
+/** Who has only the joker left is asked a yes-or-no question. */
+export const chipWord = (c) => (c.state === 'choosing' && c.joker ? 'joker: ja of nee?' : CHIP_WORD[c.state] || '');
 
 /**
  * Who may still lay a chip, from view.game.disco.chips: { total, waiting (names of online
@@ -589,38 +633,42 @@ export function chipsHtml(view, { testid = 'disco-chips' } = {}) {
   return `<section class="disco-chips" data-testid="${testid}" aria-label="Fiches">
     ${chipSummaryHtml(d)}
     <ul class="disco-chips-list">${chips.map((c) => `<li class="dc is-${esc(c.state)}" data-testid="disco-chip-row" data-name="${esc(c.name)}" data-state="${esc(c.state)}">
-      ${avatarHtml(c, { cls: 'dc-av' })}<span class="dc-name">${esc(c.name)}</span><span class="dc-state">${esc(CHIP_WORD[c.state] || '')}</span>
+      ${avatarHtml(c, { cls: 'dc-av' })}<span class="dc-name">${esc(c.name)}</span><span class="dc-state">${esc(chipWord(c))}</span>
     </li>`).join('')}</ul>
   </section>`;
 }
 
 /**
  * The confirmation before going on while online players still choose (an in-app dialog,
- * keyboard friendly: focus on "Wacht nog", Escape = Wacht nog, Tab stays inside).
- * Resolves true for "Toch doorgaan".
+ * keyboard friendly: focus on "Wacht", Escape = close, Tab stays inside). `auto`: the game
+ * ends here, so their chip is placed for them. Resolves 'wait', 'go' or null (closed).
  */
-export function confirmGoOn(names, { host = document.body } = {}) {
+export function confirmGoOn(names, { host = document.body, auto = false } = {}) {
+  const one = names.length === 1;
+  const what = auto
+    ? `${one ? `Het fiche van ${names[0]} wordt` : 'Hun fiches worden'} dan automatisch gelegd.`
+    : `${one ? `${names[0]} kiest` : 'Zij kiezen'} dan gewoon verder en ${one ? 'doet' : 'doen'} daarna mee met het volgende nummer.`;
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const wrap = document.createElement('div');
     wrap.className = 'disco-confirm-wrap';
     wrap.innerHTML = `<div class="disco-confirm" role="alertdialog" aria-modal="true" aria-labelledby="disco-confirm-t" aria-describedby="disco-confirm-d" data-testid="disco-confirm">
       <h2 id="disco-confirm-t" class="disco-confirm-h">Nog niet iedereen heeft een fiche gelegd</h2>
-      <p id="disco-confirm-d" data-testid="disco-confirm-text">${esc(namesText(names))} ${names.length === 1 ? 'heeft' : 'hebben'} nog geen fiche gelegd. Toch doorgaan? ${names.length === 1 ? 'Die wordt' : 'Hun fiche wordt'} dan automatisch gelegd.</p>
+      <p id="disco-confirm-d" data-testid="disco-confirm-text">${esc(namesText(names))} ${one ? 'kiest' : 'kiezen'} nog een vakje. Toch doorgaan? ${esc(what)}</p>
       <div class="disco-confirm-actions">
-        <button type="button" class="btn btn-primary" data-testid="disco-confirm-wait">Wacht nog</button>
+        <button type="button" class="btn btn-primary" data-testid="disco-confirm-wait">Wacht tot iedereen klaar is</button>
         <button type="button" class="btn btn-ghost" data-testid="disco-confirm-go">Toch doorgaan</button>
       </div>
     </div>`;
-    const done = (ok) => {
+    const done = (choice) => {
       wrap.remove();
       document.removeEventListener('keydown', onKey, true);
       try { prev?.focus?.({ preventScroll: true }); } catch { /* gone */ }
-      resolve(ok);
+      resolve(choice);
     };
     const btns = () => [...wrap.querySelectorAll('button')];
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); return; }
       if (e.key === 'Tab') {
         const [a, b] = btns();
         e.preventDefault();
@@ -628,9 +676,9 @@ export function confirmGoOn(names, { host = document.body } = {}) {
       }
     };
     wrap.addEventListener('click', (e) => {
-      if (e.target === wrap) { done(false); return; }
+      if (e.target === wrap) { done(null); return; }
       const t = e.target.closest('button');
-      if (t) done(t.dataset.testid === 'disco-confirm-go');
+      if (t) done(t.dataset.testid === 'disco-confirm-go' ? 'go' : 'wait');
     });
     document.addEventListener('keydown', onKey, true);
     host.appendChild(wrap);
@@ -788,7 +836,7 @@ export function regieHtml(view) {
       <p class="regie-doubt-head"><b>${doubts.length === 1 ? 'Twijfelgeval' : `${doubts.length} twijfelgevallen`}:</b> goed of fout? Jij beslist.</p>
       <ul class="regie-list">${doubts.map(doubtRow).join('')}</ul></div>` : ''}
     ${others.length ? `<ul class="regie-list" data-testid="disco-regie-list">${others.map(row).join('')}</ul>` : ''}
-    ${empty.length ? `<p class="regie-empty muted small" data-testid="disco-regie-empty">${empty.map((r) => `${esc(r.name)} (${r.pass ? 'weet ik niet' : 'geen antwoord'}${r.gift ? ` · ${r.stamped != null ? '🎁 gratis vakje gelegd' : '🎁 kiest een gratis vakje'}` : ''})`).join(', ')}</p>` : ''}
+    ${empty.length ? `<p class="regie-empty muted small" data-testid="disco-regie-empty">${empty.map((r) => `${esc(r.name)} (${r.busy ? 'koos nog een vakje' : r.pass ? 'weet ik niet' : 'geen antwoord'}${r.gift ? ` · ${r.stamped != null ? '🎁 gratis vakje gelegd' : '🎁 kiest een gratis vakje'}` : ''})`).join(', ')}</p>` : ''}
     ${!rs.length ? '<p class="muted">Niemand deed mee deze ronde.</p>' : ''}
     ${chipsHtml(view)}
     <p class="muted small">Tik op <em>Toch goed</em> of <em>Toch fout</em> om een oordeel om te draaien; dat kan tot de volgende ronde.</p>

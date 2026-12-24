@@ -127,6 +127,7 @@ function discoAnswersHtml(v, { flash = true } = {}) {
   const rs = g.reveal?.results || [];
   // the chip states as the leader sees them (an away player's chip is placed automatically)
   const chip = new Map((d.chips || []).map((c) => [c.id, c.state]));
+  const jokerAsk = new Set((d.chips || []).filter((c) => c.joker).map((c) => c.id));
   const doubts = rs.filter((r) => verdictOf(r) === 'doubt').length;
   const rows = rs.map((r) => {
     const vd = verdictOf(r);
@@ -135,8 +136,9 @@ function discoAnswersHtml(v, { flash = true } = {}) {
     if (vd === 'doubt') note = 'de spelleider beslist…';
     else if (vd === 'right' || r.gift) {
       const cs = chip.get(r.id);
-      stamp = r.noSquare && cs !== 'placed' ? 'nosquare' : cs === 'placed' || r.stamped != null ? 'stamped' : cs === 'choosing' ? 'choosing' : cs === 'away' ? 'away' : '';
-      note = { nosquare: 'geen vakje meer', stamped: 'fiche gelegd ✓', choosing: 'kiest nog…', away: 'weg: automatisch' }[stamp] || '';
+      const ask = cs === 'choosing' && jokerAsk.has(r.id); // only the joker is left
+      stamp = r.noSquare && cs !== 'placed' && !ask ? 'nosquare' : cs === 'placed' || r.stamped != null ? 'stamped' : cs === 'choosing' ? 'choosing' : cs === 'away' ? 'away' : '';
+      note = ask ? 'joker: ja of nee?' : { nosquare: 'geen vakje meer', stamped: 'fiche gelegd ✓', choosing: 'kiest nog…', away: 'weg: automatisch' }[stamp] || '';
     }
     const judged = r.overridden || (r.decided && r.auto === 'doubt');
     const icon = vd === 'right' ? icons.check : vd === 'wrong' ? icons.cross : vd === 'doubt' ? '?' : '–';
@@ -232,7 +234,7 @@ function titleHtml(v) {
  * its pop-in or light-up animation never replays on a redraw. New tiles pop in (with a burst
  * when `burst`); answering lights a tile up once.
  */
-function syncTiles(ul, players, { game = false, burst = false } = {}) {
+function syncTiles(ul, players, { game = false, burst = false, choosing = [] } = {}) {
   const have = new Map();
   for (const li of ul.querySelectorAll(':scope > li[data-id]')) have.set(li.dataset.id, li);
   let prev = null;
@@ -266,7 +268,7 @@ function syncTiles(ul, players, { game = false, burst = false } = {}) {
       el.dataset.testid = 'player-avatar';
       el.dataset.avatar = av;
     }
-    const tag = !p.online ? 'offline' : game && !p.playing ? 'doet zo mee' : p.host ? 'spelleider' : '';
+    const tag = !p.online ? 'offline' : game && !p.playing ? 'doet zo mee' : choosing.includes(p.id) && !answered ? 'kiest nog…' : p.host ? 'spelleider' : '';
     if (li.__tag !== tag) { li.__tag = tag; li.querySelector('.st-tag').textContent = tag; }
     li.dataset.online = String(!!p.online);
     li.dataset.answered = String(answered);
@@ -597,7 +599,7 @@ export function render(root, { params, navigate }) {
       region('after', '', () => '');
       region('listen', JSON.stringify([moment, g.round, v.players.map((p) => [p.answered, p.playing, p.online]), g.disco.autoAt]), () => (moment === 'spin'
         ? '' : `${listenHtml()}${answeredHtml(v)}${autoTimerHtml(g.disco, session.serverNow(), { testid: 'screen-auto' })}`));
-      syncTiles(tiles, v.players, { game: true, burst: true });
+      syncTiles(tiles, v.players, { game: true, burst: true, choosing: g.disco.lateIds || [] });
       return;
     }
     region('song', JSON.stringify([g.reveal?.song]), () => `<div data-testid="screen-song">${songHtml(v)}</div>`);

@@ -54,6 +54,7 @@ export function render(root, { params, navigate }) {
     getSession: () => session,
     send: (ans) => session.answer(ans),
     stamp: (i, o) => session.stamp(i, o),
+    keepJoker: () => session.keepJoker(),
     leave: () => leaveRoom(),
     serverNow: () => serverNow(),
     reactBar: rx,

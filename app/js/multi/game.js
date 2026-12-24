@@ -183,7 +183,10 @@ export function removePlayer(room, id) {
     g.prev = drop(g.prev);
     g.results = drop(g.results);
     g.roundWinners = (g.roundWinners || []).filter((x) => x !== id);
-    if (g.disco) g.disco = { ...g.disco, choices: drop(g.disco.choices), times: drop(g.disco.times), placed: drop(g.disco.placed) };
+    if (g.disco) {
+      const { late, keep } = g.disco;
+      g.disco = { ...g.disco, choices: drop(g.disco.choices), times: drop(g.disco.times), placed: drop(g.disco.placed), ...(late ? { late: drop(late) } : {}), ...(keep ? { keep: drop(keep) } : {}) };
+    }
     g.winners = (g.winners || []).filter((x) => x !== id);
     if (g.winLines) g.winLines = drop(g.winLines);
     next.game = g;
@@ -296,7 +299,7 @@ function spinBall(g, now, next) {
   const pivot = cat === 'pivot' ? pivotYear(g.seed, next.round, year, maxYear, before()) : null;
   return {
     ...g.disco, pivots: pivots + (cat === 'pivot' ? 1 : 0), bag: state.bag, recent: state.recent, last: state.last, fills: state.fills, drawn: state.drawn, cat, spunAt: now, choices: {}, times: {}, fastest: null,
-    placed: {}, placeSeq: 0, autoAt: null, hold: false, nextAt: null, stay: false, pivot, prevYear: cat === 'order' ? prevYear : null,
+    placed: {}, placeSeq: 0, keep: {}, autoAt: null, hold: false, nextAt: null, stay: false, pivot, prevYear: cat === 'order' ? prevYear : null,
   };
 }
 
@@ -432,7 +435,8 @@ function normalizeDiscoAnswer(g, a) {
 export function submitAnswer(room, pid, answer, { now = Date.now() } = {}) {
   if (room.game?.kind === 'quiz') return submitQuizAnswer(room, pid, answer, now);
   const a = normalizeAnswer(room, pid, answer);
-  const g = room.game;
+  // an app that does not know `late` answers: its old square is settled first
+  const g = autoLate(room, [pid]).game;
   if (g.kind === 'disco') {
     // the server's time of the final answer (for "snelste"), kept apart from the answer itself:
     // the answer goes back to its phone, the time goes to nobody. `n` orders answers of the same ms.
@@ -518,7 +522,10 @@ export function reveal(room, { now = Date.now() } = {}) {
   const prev = Object.fromEntries(Object.entries(g.per).map(([id, s]) => [id, clonePer(s)]));
   const withPrev = { ...g, prev };
   const results = {};
-  for (const id of Object.keys(g.per)) results[id] = judgeAnswer(withPrev, id, g.answers[id]);
+  for (const id of Object.keys(g.per)) {
+    results[id] = judgeAnswer(withPrev, id, g.answers[id]);
+    if (lateOf(g, id)) results[id].busy = true; // still choosing: the streak stays as it was
+  }
   return applyResults({ ...room, phase: 'revealed', game: { ...withPrev, results } });
 }
 
@@ -562,7 +569,7 @@ function applyDisco(room) {
     // Bingo stop: this round's chip brought the player to the goal that counts now (also right
     // after continueGame raised it: a chip that made 2 lines at once is then the next bingo).
     // A card that already met the goal before this round never counts again.
-    if (reachedGoal(o.state.marks, g.disco.win) && !reachedGoal(g.prev[id].marks, g.disco.win)) { roundWinners.push(id); winLines[id] = goalCells(o.state.marks, g.disco.win); }
+    if (reachedGoal(o.state.marks, g.disco.win) && !reachedGoal(marksBeforeLate(g, id), g.disco.win)) { roundWinners.push(id); winLines[id] = goalCells(o.state.marks, g.disco.win); }
   }
   // the first chip that made bingo first (the tv shows that one at once and adds the others)
   const placed = isObj(g.disco.placed) ? g.disco.placed : {};
@@ -590,7 +597,7 @@ export function discoOutcome(g, id, fastest = g.disco?.fastest ?? null) {
   const f = discoFun(before);
   const r = own(g.results, id);
   const right = !!r?.correct;
-  const open = r?.verdict === 'doubt';
+  const open = r?.verdict === 'doubt' || !!r?.busy;
   const streak = right ? f.streak + 1 : open ? f.streak : 0;
   const earned = right && streak % JOKER_EVERY === 0 && f.jokers < JOKER_CAP;
   const available = f.jokers + (earned ? 1 : 0);
@@ -740,7 +747,8 @@ export function stampSquare(room, pid, index, { joker = false } = {}) {
   const gift = isGift(g, pid);
   if (!r.correct && !gift) throw new GameError('answer', 'Alleen met een goed antwoord mag je een vakje afstempelen.');
   // a chip that made bingo is final (only the leader's verdict can still undo it, see judgeResult)
-  if ((g.roundWinners || []).includes(pid)) throw new GameError('final', 'Je fiche maakte bingo: die ligt vast.');
+  // (a bingo by a late square alone leaves this round's chip free to lay)
+  if ((g.roundWinners || []).includes(pid) && Number.isInteger(own(g.disco.choices, pid))) throw new GameError('final', 'Je fiche maakte bingo: die ligt vast.');
   const choices = { ...g.disco.choices };
   if (index == null) delete choices[pid];
   else {
@@ -755,7 +763,117 @@ export function stampSquare(room, pid, index, { joker = false } = {}) {
   }
   const placeSeq = (g.disco.placeSeq || 0) + 1;
   const placed = { ...(isObj(g.disco.placed) ? g.disco.placed : {}), [pid]: placeSeq };
-  return applyResults({ ...room, game: { ...g, disco: { ...g.disco, choices, placed, placeSeq } } });
+  const keep = { ...g.disco.keep };
+  if (index != null) delete keep[pid]; // the joker is used after all
+  return applyResults({ ...room, game: { ...g, disco: { ...g.disco, choices, placed, placeSeq, keep } } });
+}
+
+/* ---------- Discobingo: still choosing when the next song starts (`disco.late`) ---------- */
+
+/** The player's open choice from an earlier round, or null. */
+export function lateOf(game, pid) {
+  const e = game?.kind === 'disco' ? own(game.disco?.late, pid) : null;
+  return e && e.at == null && own(game.per, pid) ? e : null;
+}
+
+/** Where that square may go now: the colour (a "troostvakje": anywhere), and elsewhere with a joker. */
+export function lateChoices(game, pid) {
+  const late = lateOf(game, pid);
+  if (!late) return { choosable: [], jokerSquares: [] };
+  const s = game.per[pid];
+  const choosable = openSquares(s.card, s.marks, late.gift ? ANY_CAT : late.cat);
+  const other = !late.gift && discoFun(s).jokers
+    ? openSquares(s.card, s.marks, ANY_CAT).filter((i) => !choosable.includes(i)) : [];
+  return { choosable, jokerSquares: other };
+}
+
+/** A player's state with a late square stamped (a joker is spent on another colour). */
+function withLate(s, song, at, joker) {
+  const marks = s.marks.slice();
+  marks[at] = song;
+  if (!joker) return { ...s, marks };
+  const f = discoFun(s);
+  return { ...s, marks, jokers: f.jokers - 1, stats: { ...f.stats, jokersUsed: f.stats.jokersUsed + 1 } };
+}
+
+/** Lay the open late square; after the reveal it goes into the snapshot, so it counts at once. */
+function putLate(room, pid, at, { joker = false, auto = false } = {}) {
+  const g = room.game;
+  const late = lateOf(g, pid);
+  const key = room.phase === 'revealed' ? 'prev' : 'per';
+  const placeSeq = (g.disco.placeSeq || 0) + 1;
+  const disco = {
+    ...g.disco, placeSeq,
+    placed: { ...g.disco.placed, [pid]: placeSeq },
+    late: { ...g.disco.late, [pid]: { ...late, at, joker, ...(auto ? { auto: true } : {}) } },
+  };
+  const next = { ...room, game: { ...g, [key]: { ...g[key], [pid]: withLate(g[key][pid], late.song, at, joker) }, disco } };
+  return key === 'prev' ? applyResults(next) : next;
+}
+
+function dropLate(room, pid) {
+  const late = { ...room.game.disco.late };
+  delete late[pid];
+  return { ...room, game: { ...room.game, disco: { ...room.game.disco, late } } };
+}
+
+/** The player chooses the square of an earlier round (once: it is final). */
+export function lateStamp(room, pid, index, { joker = false } = {}) {
+  const g = room.game;
+  if (g?.kind !== 'disco') throw new GameError('answer', 'Dit kan alleen bij Discobingo.');
+  if (room.phase !== 'answering' && room.phase !== 'revealed') throw new GameError('phase', 'Je kunt nu geen vakje afstempelen.');
+  const late = lateOf(g, pid);
+  if (!late) throw new GameError('final', 'Je hebt geen vakje meer te kiezen.');
+  const at = index == null ? -1 : Number(index);
+  const { choosable, jokerSquares: other } = lateChoices(g, pid);
+  if (choosable.includes(at)) return putLate(room, pid, at);
+  if (late.gift) throw new GameError('answer', 'Kies een open vakje.');
+  if (!joker) throw new GameError('answer', `Kies een open vakje: ${categoryOf(late.cat).short.toLowerCase()}.`);
+  if (!discoFun(g.per[pid]).jokers) throw new GameError('joker', 'Je hebt geen joker om in te zetten.');
+  if (!other.includes(at)) throw new GameError('answer', 'Kies een open vakje.');
+  return putLate(room, pid, at, { joker: true });
+}
+
+/**
+ * The app chooses for these players: the best square. Only a joker left: nothing is laid and
+ * the choice lapses (a joker is never spent for somebody).
+ */
+function autoLate(room, ids) {
+  let next = room;
+  for (const id of ids) {
+    const late = lateOf(next.game, id);
+    if (!late) continue;
+    const s = next.game.per[id];
+    const at = bestSquare(s.card, s.marks, late.gift ? ANY_CAT : late.cat, next.game.disco.win);
+    next = at == null ? dropLate(next, id) : putLate(next, id, at, { auto: true });
+  }
+  return next;
+}
+
+/** The marks without the square a player chose late in this round (see applyDisco). */
+function marksBeforeLate(g, id) {
+  const at = own(g.disco.late, id)?.at;
+  return Number.isInteger(at) ? g.prev[id].marks.map((m, i) => (i === at ? null : m)) : g.prev[id].marks;
+}
+
+/** Right, no square of the colour left, but a joker: something to choose (use it or keep it). */
+export function jokerOnly(game, pid) {
+  const r = own(game?.results, pid);
+  return game?.kind === 'disco' && !!r?.correct && r.verdict !== 'doubt'
+    && !Number.isInteger(own(game.disco.choices, pid)) && !own(game.disco.keep, pid)
+    && !choosableSquares(game, pid).length && jokerSquares(game, pid).length > 0;
+}
+
+/** "Joker bewaren": for this round's joker-only choice, or for a late one (which then ends). */
+export function keepJoker(room, pid) {
+  const g = room.game;
+  if (g?.kind !== 'disco') return room;
+  if (lateOf(g, pid)) {
+    const { choosable, jokerSquares: other } = lateChoices(g, pid);
+    return !choosable.length && other.length ? dropLate(room, pid) : room;
+  }
+  if (room.phase !== 'revealed' || !jokerOnly(g, pid)) return room;
+  return { ...room, game: { ...g, disco: { ...g.disco, keep: { ...g.disco.keep, [pid]: true } } } };
 }
 
 /** Discobingo: players whose verdict the host still has to give. */
@@ -769,19 +887,18 @@ export const stillChoosing = (game) => (game?.kind === 'disco' && game.results
 
 /**
  * After a reveal: the next song (Bingo / Tijdlijn: the winner screen when somebody won this
- * round). Discobingo: a bingo stop has to be decided first (continueGame / finishGame); the
- * right answers without a chosen square get the best square automatically (the only moment
- * the app places a chip for somebody), and when that makes bingo the game stops there.
+ * round). Discobingo: a bingo stop has to be decided first (continueGame / finishGame). Who
+ * still chooses and is in `online` ({id: true}) goes on choosing while the next song plays;
+ * for the others (everybody without `online`, or when the songs ran out) the app lays the best
+ * square, and when that makes bingo the game stops there.
  */
-export function nextRound(room, { now = Date.now() } = {}) {
+export function nextRound(room, { now = Date.now(), online = null } = {}) {
   if (room.phase !== 'revealed') throw new GameError('phase', 'Onthul eerst het nummer.');
   const g = room.game;
   if (g.kind === 'quiz') return startQuizRound(room, now);
   if (g.kind === 'disco') {
     if (inBingoStop(room)) throw new GameError('bingo', 'Bingo! Kies eerst: doorgaan of stoppen.');
-    const next = autoPlace(room);
-    if (inBingoStop(next)) return next; // an automatic chip made bingo: the game stops here
-    return startRound(next, { now });
+    return goOn(room, online, now);
   }
   if (g.roundWinners.length) {
     return { ...room, phase: 'won', game: { ...g, winners: g.roundWinners.slice(), endedBy: 'goal' } };
@@ -789,13 +906,36 @@ export function nextRound(room, { now = Date.now() } = {}) {
   return startRound(room, { now });
 }
 
-/** Discobingo: refuse while doubts are open; then the best square for everybody who still chooses. */
-function autoPlace(room) {
+/** Discobingo: the next song, or the bingo stop an automatic chip made. */
+function goOn(room, online, now) {
+  const stays = (id) => !!own(online, id) && room.game.pile.length > 0;
+  const next = autoPlace(room, stays);
+  if (inBingoStop(next)) return next;
+  return startRound(carryLate(next, stays), { now });
+}
+
+/** The open choices that go with the next song: earlier ones, and this round's of who stays. */
+function carryLate(room, stays) {
   const g = room.game;
-  const open = undecided(g);
+  const late = Object.fromEntries(Object.entries(g.disco.late || {}).filter(([id]) => lateOf(g, id)));
+  const only = Object.keys(g.results).filter((id) => jokerOnly(g, id));
+  for (const id of [...stillChoosing(g), ...only].filter(stays)) {
+    late[id] = {
+      round: g.round, spunAt: g.disco.spunAt, song: g.current, cat: g.disco.cat, gift: isGift(g, id), at: null, joker: false,
+      ...(only.includes(id) ? { jokerOnly: true } : {}),
+    };
+  }
+  return { ...room, game: { ...g, disco: { ...g.disco, late } } };
+}
+
+/** Discobingo: refuse while doubts are open; then the best square for who does not go on choosing. */
+function autoPlace(room, stays = () => false) {
+  const open = undecided(room.game);
   if (open.length) throw new GameError('doubt', open.length === 1 ? 'Beslis eerst over het twijfelgeval.' : `Beslis eerst over de ${open.length} twijfelgevallen.`);
-  const left = stillChoosing(g);
-  if (!left.length) return room;
+  const next = autoLate(room, Object.keys(room.game.disco.late || {}).filter((id) => !stays(id)));
+  const g = next.game;
+  const left = stillChoosing(g).filter((id) => !stays(id));
+  if (!left.length) return next;
   const choices = { ...g.disco.choices };
   const placed = { ...(isObj(g.disco.placed) ? g.disco.placed : {}) };
   let placeSeq = g.disco.placeSeq || 0;
@@ -804,7 +944,7 @@ function autoPlace(room) {
     choices[id] = bestSquare(g.prev[id].card, g.prev[id].marks, g.results[id].pass ? ANY_CAT : g.disco.cat, g.disco.win);
     placed[id] = ++placeSeq;
   }
-  return applyResults({ ...room, game: { ...g, disco: { ...g.disco, choices, placed, placeSeq } } });
+  return applyResults({ ...next, game: { ...g, disco: { ...g.disco, choices, placed, placeSeq } } });
 }
 
 /** Discobingo: the stage just won ({ win, winners, round }), for the list of stages. */
@@ -813,10 +953,10 @@ const stageOf = (g) => ({ win: g.disco.win, winners: g.roundWinners.slice(), rou
 /**
  * Discobingo, on a bingo stop: go on for a higher goal (`win`: 'line2' after 1 line, 'full'
  * after 1 or 2 lines). Cards and chips stay; the stage is recorded ("1 lijn: Anouk"). Who
- * still chooses gets the best square (as at the next round); when somebody then meets the
+ * still chooses is treated as at the next round (`online`); when somebody then meets the
  * new goal, that is the next bingo stop at once, otherwise the next song starts.
  */
-export function continueGame(room, win, { now = Date.now() } = {}) {
+export function continueGame(room, win, { now = Date.now(), online = null } = {}) {
   const g = room.game;
   if (g?.kind !== 'disco') throw new GameError('answer', 'Dit kan alleen bij Discobingo.');
   if (!inBingoStop(room)) throw new GameError('phase', 'Er is geen bingo om op door te gaan.');
@@ -824,10 +964,7 @@ export function continueGame(room, win, { now = Date.now() } = {}) {
   const open = undecided(g);
   if (open.length) throw new GameError('doubt', open.length === 1 ? 'Beslis eerst over het twijfelgeval.' : `Beslis eerst over de ${open.length} twijfelgevallen.`);
   const stages = [...(Array.isArray(g.disco.stages) ? g.disco.stages : []), stageOf(g)];
-  let next = applyResults({ ...room, game: { ...g, disco: { ...g.disco, win, stages } } });
-  next = autoPlace(next);
-  if (inBingoStop(next)) return next;
-  return startRound(next, { now });
+  return goOn(applyResults({ ...room, game: { ...g, disco: { ...g.disco, win, stages } } }), online, now);
 }
 
 /**
@@ -1186,6 +1323,10 @@ function isValidDisco(r, g) {
   // answer times (for "snelste"): optional, a room stored before them has none
   if (d.times != null && (!ofPlayers(d.times) || !Object.values(d.times).every((x) => isObj(x) && Number.isFinite(x.at)))) return false;
   if (d.fastest != null && !ids.has(d.fastest)) return false;
+  const lateEntry = (e) => isObj(e) && Number.isInteger(e.round) && Number.isFinite(e.spunAt) && Object.hasOwn(g.songs, e.song) && cats.includes(e.cat)
+    && typeof e.gift === 'boolean' && typeof e.joker === 'boolean' && (e.at === null || (Number.isInteger(e.at) && e.at >= 0 && e.at < CELLS));
+  if (d.late != null && (!ofPlayers(d.late) || !Object.values(d.late).every(lateEntry))) return false;
+  if (d.keep != null && (!ofPlayers(d.keep) || !Object.values(d.keep).every((x) => x === true))) return false;
   if (g.answers != null && !ofPlayers(g.answers)) return false;
   if (r.phase === 'revealed' || (r.phase === 'won' && g.results)) {
     if (!ofPlayers(g.prev) || !Object.values(g.prev).every(card)) return false;

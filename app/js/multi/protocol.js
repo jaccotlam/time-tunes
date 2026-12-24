@@ -9,7 +9,7 @@
 // judged on the host.
 import { SQUARES } from '../bingo.js';
 import {
-  describeAnswer, scoreOf, FREE, gameCats, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary, isGift,
+  describeAnswer, scoreOf, FREE, gameCats, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary, isGift, lateOf, lateChoices, jokerOnly,
 } from './game.js';
 import { avatarOf, PASS_GIFT_EVERY } from './party.js';
 import { PROMPTS } from './quiz.js';
@@ -240,6 +240,7 @@ function discoView(room, pid, revealed, presence = {}) {
   // the round's question may carry a year: Vóór of na its pivot (public: it is the question),
   // Ouder of nieuwer the previous song's year (revealed a round ago). Nothing of the running song.
   const cur = live && g.current ? g.songs[g.current] : null;
+  const late = live ? lateOf(g, pid) : null;
   return {
     cat: live ? D.cat : null,
     cats: gameCats(g).slice(), // the categories of this game (the ball's colours, the legend)
@@ -280,6 +281,11 @@ function discoView(room, pid, revealed, presence = {}) {
     nextMs: AUTO_NEXT_MS,
     // Automodus waits for the leader in this round ("Wacht", or after going back a step)
     nextHeld: room.phase === 'revealed' && !!room.settings.autoPlay && !!D.stay,
+    // my own square of an earlier round, still to be chosen (null = none)
+    late: late ? { round: late.round, spunAt: late.spunAt, cat: late.cat, gift: late.gift, ...(late.jokerOnly ? { jokerOnly: true } : {}), ...lateChoices(g, pid) } : null,
+    lateIds: live ? ids.filter((id) => lateOf(g, id)) : [],
+    // after the reveal: no square of the colour, but a joker to use or keep
+    canKeep: shown && jokerOnly(g, pid),
     // after the reveal: my stamp choice and where I may put it
     choice: shown && Number.isInteger(own(D.choices, pid)) ? D.choices[pid] : null,
     choosable: shown ? choosableSquares(g, pid) : [],
@@ -298,7 +304,8 @@ function discoView(room, pid, revealed, presence = {}) {
     pending,
     doubts,
     // after the reveal, for the leader and the tv: everybody who may lay a chip this round and how
-    // far they are: 'placed' | 'choosing' | 'away' (offline: placed automatically) | 'doubt'
+    // far they are: 'placed' | 'choosing' | 'away' (offline: placed automatically) | 'doubt';
+    // `late`: still choosing for an earlier round; `joker`: only a joker to use or keep
     chips: shown ? chipStates(room, pending, doubts, presence) : [],
     // everybody's progress (no song data in it)
     progress: ids.map((id) => {
@@ -321,11 +328,15 @@ function chipStates(room, pending, doubts, presence) {
   for (const p of room.players) {
     const r = own(g.results, p.id);
     if (!r || !own(g.prev, p.id)) continue;
+    const late = lateOf(g, p.id);
+    const joker = late ? !!late.jokerOnly : jokerOnly(g, p.id);
+    if (joker && !presence[p.id]) continue; // only a joker left and away: nothing happens
     let state = null;
-    if (doubts.includes(p.id)) state = 'doubt';
+    if (late || joker) state = presence[p.id] ? 'choosing' : 'away';
+    else if (doubts.includes(p.id)) state = 'doubt';
     else if (pending.includes(p.id)) state = presence[p.id] ? 'choosing' : 'away';
     else if (Number.isInteger(own(g.disco.choices, p.id)) && own(g.per, p.id)?.marks?.[g.disco.choices[p.id]] === g.current) state = 'placed';
-    if (state) out.push({ id: p.id, name: p.name, avatar: avatarOf(p), state, online: !!presence[p.id] });
+    if (state) out.push({ id: p.id, name: p.name, avatar: avatarOf(p), state, online: !!presence[p.id], ...(late ? { late: true } : {}), ...(joker ? { joker: true } : {}) });
   }
   return out;
 }
@@ -339,6 +350,7 @@ function discoResult(g, id) {
   return {
     streak: discoFun(own(g.per, id)).streak, // after this round (an undecided doubt: as it was)
     fastest: own(g.disco, 'fastest') === id,
+    busy: !!r.busy, // was still choosing an earlier square at the reveal
     jokerEarned: !!o?.earned,
     jokerSpent: !!o?.spent, // the chip lies on another colour
     cat: r.cat ?? g.disco.cat,

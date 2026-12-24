@@ -8,7 +8,9 @@
 //                    mix-add {tracks} / mix-clear {}: add to / withdraw this phone's part of the
 //                      "Mix van de groep" (see mix.js); every member, also the spelleider
 //                    stamp {round, index} (Discobingo, after the reveal: a right player chooses or moves
-//                      this round's stamp; index null takes it back)
+//                      this round's stamp; index null takes it back). Who was still choosing when the next
+//                      song started (view game.disco.late) sends that round's number, once.
+//                      `keep: true` (index null): only a joker could be laid, and it is kept.
 //                    leader only: settings {patch}, start {cards, seed?, play?}, reveal {}, override {pid},
 //                                 next {}, lobby {}, remove {pid},
 //                                 playing {round} (Quiz: the song plays, the thinking time starts)
