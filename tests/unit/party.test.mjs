@@ -522,7 +522,8 @@ test('fuzz: willekeurige spellen houden jokers, reeksen, stempels en prijzen klo
               if (right && m.streak % JOKER_EVERY === 0 && m.jokers < JOKER_CAP) m.jokers++;
               // where the chip lay at the end of the round: of another colour = a joker spent
               const at = r.game.per[id] ? r.game.per[id].marks.indexOf(cur) : -1;
-              const spent = at >= 0 && before.game.prev[id].card[at] !== before.game.disco.cat;
+              // (a troostvakje goes on any colour without a joker)
+              const spent = at >= 0 && !before.game.results[id]?.pass && before.game.prev[id].card[at] !== before.game.disco.cat;
               if (spent) { m.jokers--; m.used++; seen.spent++; }
             }
           }
@@ -557,10 +558,10 @@ test('fuzz: willekeurige spellen houden jokers, reeksen, stempels en prijzen klo
           const o = discoOutcome(r.game, id);
           const at = r.game.per[id].marks.findIndex((x) => x === r.game.current);
           const otherColour = at >= 0 && r.game.prev[id].card[at] !== r.game.disco.cat;
-          assert.equal(otherColour, o.spent, 'een fiche op een andere kleur heeft altijd een joker achter zich');
-          if (otherColour) assert.ok(o.available >= 1 && r.game.per[id].jokers === o.available - 1);
+          assert.equal(otherColour && !o.gift, o.spent, 'een fiche op een andere kleur heeft altijd een joker (of troostvakje) achter zich');
+          if (otherColour && !o.gift) assert.ok(o.available >= 1 && r.game.per[id].jokers === o.available - 1);
           if (o.earned) seen.earned++;
-          assert.ok(at < 0 || r.game.results[id]?.correct, 'alleen goed = een fiche');
+          assert.ok(at < 0 || r.game.results[id]?.correct || o.gift, 'alleen goed (of een troostvakje) = een fiche');
         }
         const f = r.game.disco.fastest;
         if (f) { assert.ok(r.game.results[f]?.correct, 'snelste is altijd goed'); seen.fastest++; }

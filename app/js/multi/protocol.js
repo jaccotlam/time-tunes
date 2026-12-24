@@ -9,9 +9,9 @@
 // judged on the host.
 import { SQUARES } from '../bingo.js';
 import {
-  describeAnswer, scoreOf, FREE, gameCats, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary,
+  describeAnswer, scoreOf, FREE, gameCats, choosableSquares, undecided, stillChoosing, own, discoFun, discoOutcome, jokerSquares, discoSummary, isGift,
 } from './game.js';
-import { avatarOf } from './party.js';
+import { avatarOf, PASS_GIFT_EVERY } from './party.js';
 import { PROMPTS } from './quiz.js';
 import {
   goalCells, completeLines, reachedGoal, stampedCount, bestLineCount, squaresToGo, nextGoals, SPIN_MS, AUTO_REVEAL_MS, AUTO_NEXT_MS,
@@ -112,6 +112,8 @@ export function viewFor(room, pid, presence = {}) {
         // the streak and jokers as they stand now (during a question: up to the last round)
         streak: fun.streak,
         jokers: fun.jokers,
+        // "Weet ik niet" so far in this game and how many more until the next "troostvakje"
+        passes: { count: fun.passes, every: PASS_GIFT_EVERY, left: PASS_GIFT_EVERY - (fun.passes % PASS_GIFT_EVERY) },
         // after the reveal: a joker earned / spent in this round
         jokerEarned: !!outcome?.earned,
         jokerSpent: !!outcome?.spent,
@@ -276,12 +278,16 @@ function discoView(room, pid, revealed, presence = {}) {
     // Automodus after the reveal: the server time the next song starts by itself (null = none now)
     nextAt: room.phase === 'revealed' && Number.isFinite(D.nextAt) ? D.nextAt : null,
     nextMs: AUTO_NEXT_MS,
+    // Automodus waits for the leader in this round ("Wacht", or after going back a step)
+    nextHeld: room.phase === 'revealed' && !!room.settings.autoPlay && !!D.stay,
     // after the reveal: my stamp choice and where I may put it
     choice: shown && Number.isInteger(own(D.choices, pid)) ? D.choices[pid] : null,
     choosable: shown ? choosableSquares(g, pid) : [],
     mustChoose: shown ? stillChoosing(g).includes(pid) : false,
     waitingForHost: shown && r?.verdict === 'doubt',
     noSquare: shown && !!r?.correct && !choosableSquares(g, pid).length,
+    // this round is my "troostvakje": I may put the chip on any open square (`choosable`)
+    gift: shown && isGift(g, pid),
     // with a joker: the open squares of another colour I may put the chip on (empty without one)
     jokerSquares: shown ? jokerSquares(g, pid) : [],
     // "⚡ Snelste" of this round, after the reveal only (never an answer time itself)
@@ -318,7 +324,7 @@ function chipStates(room, pending, doubts, presence) {
     let state = null;
     if (doubts.includes(p.id)) state = 'doubt';
     else if (pending.includes(p.id)) state = presence[p.id] ? 'choosing' : 'away';
-    else if (r.correct && Number.isInteger(own(g.disco.choices, p.id)) && own(g.per, p.id)?.marks?.[g.disco.choices[p.id]] === g.current) state = 'placed';
+    else if (Number.isInteger(own(g.disco.choices, p.id)) && own(g.per, p.id)?.marks?.[g.disco.choices[p.id]] === g.current) state = 'placed';
     if (state) out.push({ id: p.id, name: p.name, avatar: avatarOf(p), state, online: !!presence[p.id] });
   }
   return out;
@@ -328,8 +334,8 @@ function chipStates(room, pending, doubts, presence) {
 function discoResult(g, id) {
   const r = g.results[id];
   const at = own(g.disco.choices, id);
-  const stamped = r.correct && Number.isInteger(at) && own(g.per, id)?.marks?.[at] === g.current ? at : null;
   const o = own(g.prev, id) ? discoOutcome(g, id) : null;
+  const stamped = (r.correct || o?.gift) && Number.isInteger(at) && own(g.per, id)?.marks?.[at] === g.current ? at : null;
   return {
     streak: discoFun(own(g.per, id)).streak, // after this round (an undecided doubt: as it was)
     fastest: own(g.disco, 'fastest') === id,
@@ -347,6 +353,7 @@ function discoResult(g, id) {
     pickText: r.pick != null ? pickLabel(r.cat ?? g.disco.cat, r.pick, g.disco) || null : null,
     stamped,
     noSquare: !!r.correct && !choosableSquares(g, id).length,
+    gift: !!o?.gift, // a "troostvakje" for this "weet ik niet"
   };
 }
 

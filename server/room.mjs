@@ -20,12 +20,13 @@
 // (or QUIZ_START_FALLBACK_MS after the question, as a safety net) and the question closes when
 // everybody online has answered, when the time is up (tick) or when the leader reveals.
 import * as G from '../app/js/multi/game.js';
+import { makeUndo, undoInfo, applyUndo } from '../app/js/multi/undo.js';
 import { viewFor } from '../app/js/multi/protocol.js';
 import {
   SERVER_PROTOCOL_VERSION, TAKEOVER_MS, STALE_MS, PING_TEXT, PONG_TEXT, LEADER_TYPES, ID_RE, TOKEN_RE, SPOTIFY_CLIENT_ID_RE,
   parseClientMessage, cleanCards, utf8Length, MAX_CLIENT_MESSAGE, PLAY_SOURCES,
 } from '../app/js/multi/server-protocol.js';
-import { startQuizClock, quizRoundOver, quizNextEvent } from '../app/js/multi/game.js';
+import { startQuizClock, quizRoundOver, quizNextEvent, restartQuizQuestion } from '../app/js/multi/game.js';
 import { QUIZ_START_FALLBACK_MS } from '../app/js/multi/quiz.js';
 import {
   addToContribution, contributionTotal, mixStats, mixMinimum, buildMix, MixError, MIX_PER_PLAYER, cleanMixTrack,
@@ -136,15 +137,21 @@ export function validSnapshot(snap, code) {
   return snap.room.players.every((p) => has(snap.members, p.id));
 }
 
-/**
- * After a server restart in the middle of a quiz question: the question starts again with
- * the full thinking time once the music phone reports the music; everybody answers again
- * (the clock of the old answers is gone, so their speed can not be judged fairly).
- */
-export function restartQuizQuestion(room, now) {
-  const g = room?.game;
-  if (g?.kind !== 'quiz' || room.phase !== 'answering') return room;
-  return { ...room, game: { ...g, answers: {}, quiz: { ...g.quiz, openedAt: now, startedAt: null, deadline: null } } };
+/** After a server restart in the middle of a quiz question (the rule: game.js). */
+export { restartQuizQuestion };
+
+/** What the players and displays see after the leader went back a step. */
+const UNDO_NOTE = 'De spelleider ging een stap terug.';
+/** Leader moves that may carry `round`, and the phases they fit in. */
+const ROUND_MOVES = { reveal: 'answering', next: 'revealed', continue: 'revealed', finish: 'revealed' };
+/** A double or late tap: the move was made for another round or phase than the room is in now. */
+function staleMove(room, m) {
+  if (m.round === undefined || !Object.hasOwn(ROUND_MOVES, m.t)) return false;
+  const g = room.game;
+  if (!g || m.round !== g.round || room.phase !== ROUND_MOVES[m.t]) return true;
+  // the same round can reach a (next) bingo stop: a second `next` or `continue` of the old screen
+  if (m.t === 'next') return G.inBingoStop(room);
+  return m.t === 'continue' && m.win === g.disco?.win;
 }
 
 export class RoomHub {
@@ -159,6 +166,9 @@ export class RoomHub {
     this.mixVersion = 0;
     this.mixCache = null;
     this.loadedAt = this.now(); // members offline without a record count as away since then
+    // the leader's last step (undo.js, with the played history of before it): memory only,
+    // never stored, never in a backup; gone after a restart or hibernation
+    this.undo = null;
   }
 
   // ---------- lifecycle ----------
@@ -186,6 +196,7 @@ export class RoomHub {
       mix: {}, // "Mix van de groep": { memberId: { at, tracks } }, never sent to any phone
       away: {}, // members offline: { memberId: { since, left } } (left = tapped Verlaat)
     };
+    this.undo = null;
     this.persist();
     return { code: this.code, token };
   }
@@ -219,6 +230,7 @@ export class RoomHub {
       away: {},
       played: cleanHistory(snap.played),
     };
+    this.undo = null;
     this.persist();
     return { code: this.code, restored: true };
   }
@@ -235,6 +247,7 @@ export class RoomHub {
   /** Load the persisted state (CF: after the object was evicted) and the open connections. */
   load(state, conns = []) {
     this.state = migrateState(state);
+    this.undo = null;
     for (const c of conns) {
       const mid = c.mid || null;
       const screen = !mid && c.screen === true;
@@ -292,6 +305,7 @@ export class RoomHub {
     if (!s || s.room.game?.kind !== 'quiz') return false;
     if (!quizRoundOver(s.room, this.now(), this.presence())) return false;
     s.room = G.reveal(s.room, { now: this.now() });
+    this.undo = null; // the answer is out: nothing to go back to
     return true;
   }
 
@@ -311,17 +325,47 @@ export class RoomHub {
     if (room.phase === 'answering') {
       const pres = this.presence();
       room = G.armAutoReveal(room, t, pres);
-      if (G.autoRevealNow(room, t, pres)) room = G.reveal(room, { now: t });
+      if (G.autoRevealNow(room, t, pres)) {
+        room = G.reveal(room, { now: t });
+        this.undo = null;
+      }
     }
     // Automodus: the result stays AUTO_NEXT_MS in view, then the next song (nextRound only ever
     // runs on a revealed round without a bingo stop or an open doubt: autoNextDue)
     if (room.phase === 'revealed') {
       room = G.armAutoNext(room, t);
-      if (G.autoNextNow(room, t)) room = G.nextRound(room, { now: t });
+      if (G.autoNextNow(room, t)) {
+        const before = room;
+        room = G.nextRound(room, { now: t });
+        this.setUndo(before, 'next', s.played);
+      }
     }
     if (room === s.room) return false;
     s.room = room;
     return true;
+  }
+
+  /** The leader may go back from here to `room` (the one before the step; rooms are never mutated). */
+  setUndo(room, what, played) {
+    this.undo = makeUndo(room, what, this.now(), { played });
+  }
+
+  /** The leader goes back one step. Throws GameError 'undo' (wrong id, too late, other players). */
+  takeBack(id) {
+    const s = this.state;
+    const u = this.undo;
+    if (!u || id !== u.id) throw new G.GameError('undo', 'Teruggaan kan niet meer.');
+    s.room = applyUndo(u, s.room, this.now());
+    if (u.played === undefined) delete s.played;
+    else s.played = u.played;
+    this.undo = null;
+    this.note = UNDO_NOTE; // sent once the whole message went through (guarded)
+  }
+
+  /** A short message for the players and the displays (not the leader, who did it). */
+  tellOthers(message) {
+    const text = JSON.stringify({ t: 'note', message });
+    for (const [connId, c] of this.conns) if (c.screen || (c.mid && c.mid !== this.state.leaderId)) this.sendTo(connId, text);
   }
 
   /** The next moment the room needs a tick: the quiz clock or the automatic reveal (or null). */
@@ -358,6 +402,7 @@ export class RoomHub {
     if (!pick) return false;
     s.room = G.removePlayer(s.room, pick);
     s.room = { ...s.room, removed: s.room.removed.filter((x) => x !== pick) }; // may join again (fresh)
+    this.undo = null; // other players than before the last step
     delete s.members[pick];
     delete s.away[pick];
     if (s.linkUse) delete s.linkUse[pick];
@@ -426,6 +471,8 @@ export class RoomHub {
    */
   guarded(connId, fn) {
     const before = this.checkpoint();
+    const undoBefore = this.undo;
+    this.note = null;
     this.holding = true;
     this.held = false;
     this.heldView = false;
@@ -435,6 +482,7 @@ export class RoomHub {
     } catch (e) {
       this.holding = false;
       this.rollback(before);
+      this.undo = undoBefore;
       if (e instanceof G.GameError) this.sendTo(connId, { t: 'error', code: e.code || 'bad', message: e.message });
       else {
         console.error('room', this.code, 'message failed, state rolled back:', e?.stack || e);
@@ -444,6 +492,8 @@ export class RoomHub {
     } finally {
       this.holding = false;
     }
+    if (this.note && this.state) this.tellOthers(this.note);
+    this.note = null;
     if (this.held) this.changed();
     else if (this.heldView) this.refresh();
   }
@@ -492,6 +542,7 @@ export class RoomHub {
       try {
         // the fair start of a late joiner looks at who is online now (not at seats kept by leavers)
         s.room = G.addPlayer(s.room, { id, name: m.name, avatar: m.avatar }, { online: this.presence() });
+        this.undo = null; // other players than before the last step
       } catch (e) {
         this.fatal(connId, e.code || 'bad', e.message);
         return;
@@ -597,6 +648,7 @@ export class RoomHub {
       return;
     }
     const r = s.room;
+    if (staleMove(r, m)) return;
     switch (m.t) {
       case 'answer':
         if (r.game && m.round !== r.game.round) return; // an answer for an earlier song
@@ -621,9 +673,17 @@ export class RoomHub {
         if (typeof m.ok !== 'boolean' || typeof m.pid !== 'string') throw new G.GameError('bad', 'Kies Goed of Fout.');
         if (!r.players.some((p) => p.id === m.pid)) throw new G.GameError('answer', 'Deze speler heeft geen antwoord om te beoordelen.');
         s.room = G.judgeResult(r, m.pid, m.ok);
+        this.undo = null;
         break;
       }
-      case 'settings': s.room = G.setSettings(r, m.patch && typeof m.patch === 'object' ? m.patch : {}); break;
+      case 'settings': {
+        const patch = m.patch && typeof m.patch === 'object' ? m.patch : {};
+        s.room = G.setSettings(r, patch);
+        // a LIVE_SETTINGS switch (or the same value again) keeps the way back
+        const rules = (room) => JSON.stringify(Object.entries(room.settings).filter(([k]) => !G.LIVE_SETTINGS.includes(k)));
+        if (rules(s.room) !== rules(r)) this.undo = null;
+        break;
+      }
       case 'start': {
         if (r.phase !== 'lobby' && r.phase !== 'won') throw new G.GameError('busy', 'Het spel is al bezig.');
         const seed = Number.isInteger(m.seed) ? m.seed >>> 0 : gameSeed();
@@ -635,6 +695,7 @@ export class RoomHub {
         const now = this.now();
         // the songs of the earlier games in this room come last (fresh first, order.js)
         const history = s.played || emptyHistory();
+        const played = s.played;
         s.room = r.phase === 'won' ? G.playAgain(r, { cards, seed, now, pool, history }) : G.startGame(r, { cards, seed, now, pool, history });
         s.played = nextGame(history);
         if (mix) {
@@ -642,6 +703,7 @@ export class RoomHub {
           s.room = { ...s.room, game: { ...s.room.game, mix: true, play } };
           this.notePlay(mid, play); // the phone that starts the game is the one that plays it
         }
+        this.setUndo(r, r.phase === 'won' ? 'again' : 'start', played);
         break;
       }
       case 'mix-add': {
@@ -682,30 +744,50 @@ export class RoomHub {
         this.dropContribution(mid);
         break;
       }
-      case 'reveal': s.room = G.reveal(r, { now: this.now() }); break;
+      case 'reveal':
+        s.room = G.reveal(r, { now: this.now() });
+        this.undo = null;
+        break;
       case 'override': {
         if (!r.players.some((p) => p.id === m.pid)) throw new G.GameError('answer', 'Deze speler heeft geen antwoord om te beoordelen.');
         s.room = G.overrideResult(r, m.pid);
+        this.undo = null;
         break;
       }
-      case 'next': s.room = G.nextRound(r, { now: this.now() }); break;
+      case 'next':
+        s.room = G.nextRound(r, { now: this.now() });
+        this.setUndo(r, 'next', s.played);
+        break;
       // Discobingo: "Wacht nog" (no automatic reveal this round), and the bingo stop's choices
       case 'hold':
-        // for an earlier round, or too late (the automatic reveal was just before it): nothing to hold
-        if (!r.game || m.round !== r.game.round || r.phase !== 'answering') return;
-        s.room = G.holdAutoReveal(r);
+        // for an earlier round: nothing to hold. After the reveal (also an automatic one just
+        // before the tap) it is Automodus' next song that waits
+        if (!r.game || m.round !== r.game.round) return;
+        if (r.phase === 'answering') s.room = G.holdAutoReveal(r);
+        else if (r.phase === 'revealed' && r.game.kind === 'disco') s.room = G.holdAutoNext(r);
+        else return;
         break;
       case 'continue':
         if (typeof m.win !== 'string') throw new G.GameError('answer', 'Kies 2 lijnen of een volle kaart.');
         s.room = G.continueGame(r, m.win, { now: this.now() });
+        this.setUndo(r, 'continue', s.played);
         break;
-      case 'finish': s.room = G.finishGame(r); break;
-      case 'lobby': s.room = G.backToLobby(r); break;
+      case 'finish':
+        s.room = G.finishGame(r);
+        this.setUndo(r, 'finish', s.played);
+        break;
+      case 'lobby':
+        if (r.phase === 'lobby') return; // a second tap keeps the way back
+        s.room = G.backToLobby(r);
+        this.setUndo(r, 'lobby', s.played); // also from the winner screen: the prizes are worth going back to
+        break;
+      case 'undo': this.takeBack(m.id); break;
       case 'remove': {
         const pid = typeof m.pid === 'string' ? m.pid : '';
         if (pid === s.ownerId || pid === mid) throw new G.GameError('host', 'De spelleider kan zichzelf niet verwijderen.');
         if (!s.room.players.some((p) => p.id === pid) && !has(s.members, pid)) return; // gone already (or never there)
         s.room = G.removePlayer(r, pid);
+        this.undo = null;
         delete s.members[pid];
         if (s.away) delete s.away[pid];
         if (s.linkUse) delete s.linkUse[pid];
@@ -730,6 +812,7 @@ export class RoomHub {
           // in the lobby nothing is lost: off the list (they may join again later)
           s.room = G.removePlayer(r, mid);
           s.room = { ...s.room, removed: s.room.removed.filter((x) => x !== mid) };
+          this.undo = null;
           delete s.members[mid];
           if (s.linkUse) delete s.linkUse[mid];
           this.dropContribution(mid);
@@ -757,6 +840,7 @@ export class RoomHub {
       }
       case 'close': {
         if (mid !== s.ownerId && !isLeader) throw new G.GameError('notleader', 'Alleen de spelleider kan de kamer sluiten.');
+        this.undo = null;
         // a prepared room is emptied instead: its code stays valid for the account (prepared.mjs)
         if (s.prepared) resetPrepared(this, 'closed', 'De spelleider heeft de kamer gesloten.');
         else this.shutdown('closed', 'De spelleider heeft de kamer gesloten.');
@@ -797,6 +881,7 @@ export class RoomHub {
     if (!has(s.mix, mid)) return;
     delete s.mix[mid];
     this.mixVersion++;
+    this.undo = null; // withdrawn songs must not come back by going back a step
     const g = s.room.game;
     if (!g?.mix) return;
     const songs = { ...g.songs };
@@ -847,6 +932,7 @@ export class RoomHub {
     }
     this.conns.clear();
     this.state = null;
+    this.undo = null;
     this.persist();
   }
 
@@ -926,7 +1012,7 @@ export class RoomHub {
       play: this.playNow(),
       myLink: mine >= 0 ? mine : null,
       // per link how many phones logged in through it: counts only, for the leader only
-      ...(mid != null && mid === s.leaderId ? { linkUse: linkCounts(links, s.linkUse, this.linkMembers()) } : {}),
+      ...(mid != null && mid === s.leaderId ? { linkUse: linkCounts(links, s.linkUse, this.linkMembers()), undo: undoInfo(this.undo, this.now()) } : {}),
     };
   }
 

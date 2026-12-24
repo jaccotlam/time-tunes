@@ -7,7 +7,7 @@
 // "Kopieer diagnose", a sleeping server, and checks that no player ever receives the song
 // before the reveal.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received, has, waitView } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received, has, waitView, reveal } from './multi-helpers.mjs';
 import { checkSquare } from '../../app/js/bingo.js';
 import { createServer } from 'node:net';
 
@@ -133,7 +133,7 @@ export default async function run() {
     await bingoAnswer(A, goodBingo(await view(A), s));
     await bingoAnswer(B, { pass: true });
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor();
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     assert((await A.getByTestId('my-result').getAttribute('data-correct')) === 'true', 'Anouk right in round 1');
     assert((await A.getByTestId('answer-title').textContent()).trim() === s.title, 'after the reveal the players see the song');
@@ -158,7 +158,7 @@ export default async function run() {
     assert(true, 'host reload: answers kept');
     assert((await song(H))?.id === s.id, 'host reload: the music phone gets the running song again');
     await bingoAnswer(A, goodBingo(await view(A), s));
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitHostView(H, 'revealed');
     await H.getByTestId('room-next').click();
 
@@ -169,7 +169,7 @@ export default async function run() {
       s = await song(H);
       if (round === 3) await assertNoSpoiler(A, s, 'Anouk round 3');
       await bingoAnswer(A, goodBingo(await view(A), s));
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await waitHostView(H, 'revealed');
       await H.getByTestId('room-next').click();
     }
@@ -201,7 +201,7 @@ export default async function run() {
         await p.getByTestId('answer-lock').click();
         await p.locator('[data-testid="answer-state"][data-state="locked"]').waitFor();
       }
-      await H.getByTestId('room-reveal').click();
+      await reveal(H);
       await waitView(A, 'revealed');
       await H.getByTestId('room-next').click();
     }
@@ -257,7 +257,7 @@ export default async function run() {
     await B.locator('[data-testid="room-leader-away"]').waitFor({ state: 'detached', timeout: 15000 });
     await bingoAnswer(B, { pass: true });
     await bingoAnswer(C, { pass: true });
-    await A.getByTestId('room-reveal').click();
+    await reveal(A);
     await waitView(B, 'revealed');
     assert(true, 'the new leader reveals; players see the result');
     await A.getByTestId('room-next').click();
@@ -292,7 +292,7 @@ export default async function run() {
     assert((await song(H))?.id === s.id, 'after the restart: same song');
     await H.waitForFunction(() => Number(document.querySelector('[data-testid="room-answered"]')?.dataset.done) >= 1, null, { timeout: 15000 });
     assert(true, 'after the restart: an answer given just before it is given again by the phone');
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await waitView(A, 'revealed');
     assert(true, 'the game goes on after the restart');
 

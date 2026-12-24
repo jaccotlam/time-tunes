@@ -166,3 +166,25 @@ export const has = (text, needle) => new RegExp(`${String(needle).replace(/[.*+?
 export async function waitView(page, v, timeout = 20000) {
   await page.locator(`[data-view="${v}"]`).first().waitFor({ timeout });
 }
+
+/** Onthul. While somebody is still answering the button asks for a second tap. */
+export async function reveal(H) {
+  const b = H.getByTestId('room-reveal');
+  await b.waitFor();
+  const ready = (await b.getAttribute('data-ready')) === 'true';
+  await b.click();
+  if (!ready) await H.locator('[data-testid="room-reveal"][data-armed="true"]').click({ timeout: 3000 }).catch(() => {});
+}
+
+/** During a game players are removed from the menu (the list has no cross then). */
+export async function removeInGame(H, testid) {
+  await H.getByTestId('host-menu-btn').click();
+  await H.getByTestId(testid).click();
+  await H.getByTestId('host-menu-close').click();
+}
+
+/** Close the room: in the menu, press and hold. */
+export async function closeRoom(H) {
+  await H.getByTestId('host-menu-btn').click();
+  await H.getByTestId('host-close').click({ delay: 1100 });
+}

@@ -7,6 +7,14 @@
 //   ball.show('artist');                          // landed state at once (no onLand, no pulse)
 //   ball.destroy();
 //
+// Turning it by hand (swipe-spin.js). Positive angles move the front of the ball to the right.
+//   ball.grab();                                  // stands still and follows the hand
+//   ball.turn(rad);                               // turns that much further, either way
+//   ball.coast(radPerSec);                        // keeps turning (slowing very gently) until spinTo/idle/show
+//   ball.spinTo(key, { duration, dir, turns, speed }); // dir -1: the other way round; always lands on
+//     the same angle. With `speed` (rad/s), or straight from grab/coast, it starts at that speed
+//     instead of winding up from a standstill.
+//
 // Rendering: ~500 square facets in latitude rings, rotated about the vertical axis with a fixed
 // tilt and perspective, back-face culled. Each facet is shaded as a flat mirror: its reflection
 // vector samples a dark room with a few white spotlights (sharp glints) and four coloured lamps.
@@ -26,6 +34,9 @@ const SLOW_FRAME_MS = 22;    // adaptive resolution steps down above this (smoot
 const SPOTS = 84;
 const MAX_GLINTS = 72;
 const PULSE_MS = 950;
+const MAX_SPEED = 16;        // rad/s, a hand cannot fling the ball faster
+const COAST_FLOOR = 2.5;     // rad/s a coasting ball slows down towards
+const COAST_MS = 4000;       // time constant of that slowing down
 
 const DEFAULT_CATEGORIES = [
   { key: 'exact', label: 'Exact jaar', color: '#4fb3ff' },
@@ -140,7 +151,9 @@ export function createDiscoBall(container, options = {}) {
   // ---------- state ----------
   const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   let reduced = !!(mq && mq.matches);
-  let mode = 'idle';           // 'idle' | 'spin' | 'landed'
+  let mode = 'idle';           // 'idle' | 'spin' | 'landed' | 'grab' | 'coast'
+  let coastV = 0;              // signed rad/s of a coasting ball
+  let shownTheta = 0;          // theta of the last frame while grabbed (for the motion streaks)
   let theta = reduced ? LAND_ANGLE : 0.2;
   let omega = 0;               // current angular speed (for motion streaks)
   let q = 0;                   // colour-cycle position of the lamps
@@ -564,7 +577,8 @@ export function createDiscoBall(container, options = {}) {
 
   // ---------- animation loop ----------
   function animating(now) {
-    if (mode === 'spin') return true;
+    if (mode === 'spin' || mode === 'grab') return true;
+    if (mode === 'coast' && !reduced) return true;
     if (mode === 'idle' && !reduced) return true;
     if (mode === 'landed' && landedTurning()) return true;
     if (h > 0) return true;
@@ -583,20 +597,33 @@ export function createDiscoBall(container, options = {}) {
       // velocity: smoothstep ramp up over the wind-up, then quadratic decay to rest at p = 1
       const a = spin.a;
       let pos, vel;
-      if (p < a) {
+      const n = spin.n;
+      let I;
+      if (n) {
+        // already moving: no wind-up, the speed just dies down to rest at p = 1
+        pos = (1 - Math.pow(1 - p, n + 1)) / (n + 1); vel = Math.pow(1 - p, n); I = 1 / (n + 1);
+      } else if (p < a) {
         const x = p / a;
         pos = a * (x * x * x - 0.5 * x * x * x * x); vel = x * x * (3 - 2 * x);
       } else {
         const y = (1 - p) / (1 - a);
         pos = a / 2 + (1 - a) / 3 * (1 - y * y * y); vel = y * y;
       }
-      const I = a / 2 + (1 - a) / 3;
+      if (!n) I = a / 2 + (1 - a) / 3;
       const nt = spin.th0 + spin.dTh * (p >= 1 ? 1 : pos / I);
       omega = reduced ? 0 : (spin.dTh * vel / I) / (spin.T / 1000);
       q += reduced ? 0 : (nt - theta) / Math.PI;
       theta = nt;
       s = reduced ? smooth(0, 1, p) : smooth(0.42, 0.93, p);
       if (p >= 1) land(now);
+    } else if (mode === 'grab') {
+      if (dt > 0) { omega = omega * 0.5 + ((theta - shownTheta) / dt) * 0.5; shownTheta = theta; }
+    } else if (mode === 'coast' && !reduced) {
+      const floor = Math.sign(coastV) * Math.min(COAST_FLOOR, Math.abs(coastV));
+      coastV = floor + (coastV - floor) * Math.exp(-dt * 1000 / COAST_MS);
+      omega = coastV;
+      theta = (theta + coastV * dt) % TAU;
+      q += (coastV * dt) / Math.PI;
     } else if (mode === 'idle') {
       omega = reduced ? 0 : IDLE_SPEED;
       if (!reduced) { theta = (theta + IDLE_SPEED * dt) % TAU; q += dt * 0.22; }
@@ -683,27 +710,66 @@ export function createDiscoBall(container, options = {}) {
       phase('idle');
       kick();
     },
+    grab() {
+      if (destroyed) return;
+      finishSpin(false);
+      const now = performance.now();
+      if (mode === 'landed' || mode === 'spin') carryColour(now);
+      mode = 'grab';
+      omega = 0; shownTheta = theta;
+      phase('grab');
+      kick();
+    },
+    turn(rad) {
+      if (destroyed || mode === 'spin' || !Number.isFinite(rad) || !rad) return;
+      theta += rad;
+      q += rad / Math.PI;
+      if (!animating(performance.now())) schedule();
+    },
+    coast(radPerSec) {
+      if (destroyed) return;
+      finishSpin(false);
+      if (mode === 'landed' || mode === 'spin') carryColour(performance.now());
+      mode = 'coast';
+      coastV = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, Number(radPerSec) || 0));
+      setLabel('Discobal draait');
+      phase('coast');
+      kick();
+    },
     spinTo(key, opts = {}) {
       if (destroyed) return Promise.resolve(false);
       const idx = indexOf(key);
       if (idx < 0) return Promise.reject(new Error('Onbekende categorie: ' + key));
+      const moving = mode === 'coast' ? coastV : mode === 'grab' ? omega : 0;
+      const dir = opts.dir ? (opts.dir < 0 ? -1 : 1) : moving < 0 ? -1 : 1;
+      const speed = Math.min(MAX_SPEED, Math.abs(Number(opts.speed) || moving));
       finishSpin(false);
       const now = performance.now();
       carryColour(now);
       target = idx;
       const T = reduced ? 600 : Math.max(800, Number(opts.duration) || 3800);
       let dTh;
+      let n = 0; // exponent of the slow-down when the ball is already moving, 0 = wind up first
+      // the angle still to go in direction `dir` to come to rest on LAND_ANGLE (0 .. TAU)
+      const rest = ((dir * (LAND_ANGLE - theta)) % TAU + TAU) % TAU;
       if (reduced) {
         dTh = ((LAND_ANGLE - theta) % TAU + TAU + Math.PI) % TAU - Math.PI; // shortest way, usually 0
+      } else if (speed > 0.5) {
+        // whole turns that fit this speed best; the exponent then makes the start speed exact
+        const want = Number(opts.turns) > 0 ? opts.turns * TAU : speed * (T / 1000) / 3;
+        const k = Math.max(want < TAU && rest > 0.5 * TAU ? 0 : 1, Math.round((want - rest) / TAU));
+        dTh = dir * (rest + k * TAU);
+        n = Math.max(1.2, Math.min(5, speed * (T / 1000) / Math.abs(dTh) - 1));
       } else {
-        const turns = T > 2500 ? 1.6 : 0.9;
-        dTh = turns * TAU + (((LAND_ANGLE - theta - turns * TAU) % TAU) + TAU) % TAU;
+        const turns = Number(opts.turns) > 0 ? opts.turns : T > 2500 ? 1.6 : 0.9;
+        const far = turns * TAU;
+        dTh = dir * (far + (((rest - far) % TAU) + TAU) % TAU);
       }
       mode = 'spin';
       setLabel('Discobal draait…');
       phase('spinning', key);
       return new Promise((resolve) => {
-        spin = { t0: now, T, th0: theta, dTh, resolve, key, timer: 0, a: reduced ? 0 : Math.min(0.3, WINDUP_MS / T) };
+        spin = { n, t0: now, T, th0: theta, dTh, resolve, key, timer: 0, a: reduced ? 0 : Math.min(0.3, WINDUP_MS / T) };
         const mine = spin;
         // lands even if no frames are rendered (hidden tab, off screen)
         mine.timer = setTimeout(() => {

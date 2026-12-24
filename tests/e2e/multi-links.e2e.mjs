@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT, ROOT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
 
@@ -392,7 +392,7 @@ export default async function main() {
       }
       // everybody answered: the spelleider reveals (or the automatic reveal did already)
       await H.waitForFunction(() => window.__ttHost.session.room?.phase === 'revealed' || document.querySelector('[data-testid="room-reveal"][data-ready="true"]'), null, { timeout: 20000 });
-      if (await H.locator('[data-testid="room-reveal"]').count() && (await serverHost(H)).room.phase !== 'revealed') await H.getByTestId('room-reveal').click().catch(() => {});
+      if (await H.locator('[data-testid="room-reveal"]').count() && (await serverHost(H)).room.phase !== 'revealed') await reveal(H).catch(() => {});
       await H.waitForFunction(() => window.__ttHost.session.room?.phase === 'revealed', null, { timeout: 15000 });
       if (by.has('Anouk') && by.has('Bram')) break;
       const next = H.getByTestId('room-next');

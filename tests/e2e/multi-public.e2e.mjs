@@ -2,7 +2,7 @@
 // host + 1 player, one Bingo round. Not part of `npm run test:e2e` because it depends on an
 // outside service without guarantees; run it with `npm run test:e2e:public`.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { phone, createRoom, joinRoom, waitForPlayers } from './multi-helpers.mjs';
+import { phone, createRoom, joinRoom, waitForPlayers, reveal, closeRoom } from './multi-helpers.mjs';
 
 export default async function run() {
   const server = await startServer();
@@ -27,11 +27,11 @@ export default async function run() {
     await P.getByTestId('answer-pass').click();
     await P.locator('[data-testid="answer-state"][data-state="locked"]').waitFor({ timeout: 20000 });
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 20000 });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await P.locator('[data-testid="screen-room-player"][data-view="revealed"]').waitFor({ timeout: 20000 });
     assert(await P.getByTestId('answer-card').count() === 1, 'one round over the public broker: answer reached the host, reveal reached the player');
     await shot(P, '90-multi-public-player');
-    await H.getByTestId('host-close').click();
+    await closeRoom(H);
     const errors = [...H.errors, ...P.errors];
     assert(errors.length === 0, `no page errors (${errors.join('; ')})`);
   } finally {

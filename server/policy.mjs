@@ -6,7 +6,7 @@
 //                                   'account-delta' = an account save may send unchanged playlists as stubs,
 //                                   'account-links' = the account keeps the Spotify links (spotifyLinks),
 //                                   'links' = rooms carry several Spotify links (server-protocol.js),
-//                                   'mix-lists', 'party': see server-protocol.js
+//                                   'mix-lists', 'party', 'autoplay', 'undo': see server-protocol.js
 //   POST /rooms                  -> { code, token }      body { v, id, name?, hostPlays?, settings? }
 //   POST /rooms/CODE/restore     -> { code, restored }   body { v, id, token, snap }
 //   GET  /rooms/CODE             -> { exists, phase, players, leaderOnline } (404 when unknown)

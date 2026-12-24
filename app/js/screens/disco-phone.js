@@ -15,7 +15,7 @@ import { categoryOf, squaresToGo } from '../multi/disco.js';
 import {
   createDiscoStage, discoCardHtml, catIcon, catChip, answerWords, resultWords, discoResultsHtml,
   proposedAnswer, sameAnswer, verdictOf, winText, QUESTION, HINT, isWinner, autoTimerHtml, nextTimerHtml, tickAutoTimers,
-  bingoWhoText, winnerCardHtml, stagesHtml, pickCat, pickButtonsHtml, questionText, mineSentence,
+  bingoWhoText, winnerCardHtml, stagesHtml, pickCat, pickButtonsHtml, questionText, mineSentence, passCountHtml,
 } from './room-disco.js';
 import { patch, winnerHtml, confettiHtml, leaderAwayHtml, diagHtml } from './room-ui.js';
 import { icons, esc, vibrate } from '../ui.js';
@@ -126,6 +126,9 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     return Number.isFinite(p?.toGo) ? p.toGo : squaresToGo(g.mine.marks, g.disco.win);
   }
 
+  /** After the reveal: may this player lay a chip (right, or a "troostvakje")? */
+  const mayChoose = (v) => (!!v.game.reveal?.mine?.correct && !v.game.disco.waitingForHost) || !!v.game.disco.gift;
+
   /* ---------- which moment is it ---------- */
   function momentOf(v) {
     const g = v.game;
@@ -160,13 +163,13 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       if (seen.k !== k) seen = { k, v: vv, bingo: false, stop: null };
       if (isWinner(v)) return seen.bingo ? 'card' : 'bingo';
       if (vv === 'doubt') return 'verdict';
-      const choosing = !!g.reveal?.mine?.correct && !d.waitingForHost && d.choice == null && (d.choosable?.length > 0 || jokerActive(v));
+      const choosing = mayChoose(v) && d.choice == null && (d.choosable?.length > 0 || jokerActive(v));
       if (choosing) return 'choose';
       return seen.stop === b.win ? 'card' : 'stop';
     }
     if (vv === 'doubt') return 'verdict';
     if (vv && shown.k === k && shown.v === vv && Date.now() < shown.until) return 'verdict';
-    if (g.reveal?.mine?.correct && !d.waitingForHost && (d.choosable?.length || jokerActive(v))) return 'choose';
+    if (mayChoose(v) && (d.choosable?.length || jokerActive(v))) return 'choose';
     return 'card';
   }
 
@@ -474,6 +477,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
           ${pickButtonsHtml(cat, d, sent && !sent.pass ? sent : null, { action: 'ph-pick', disabled: sending })}
           <p class="ph-q-hint" data-testid="disco-hint">${esc(HINT[cat])}</p>
           <button class="ph-pass" type="button" data-action="ph-pass" data-testid="disco-pass" ${sent?.pass && edit !== k ? 'disabled' : ''}>Weet ik niet</button>
+          ${passCountHtml(g.mine?.passes)}
         </div>`,
         foot: '<p class="ph-listen" data-testid="listen-hint"><span class="ph-eq is-small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Luister naar de muziek</p>',
       };
@@ -497,6 +501,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
         ${stateLine(v, sent)}
         ${lockButton(v, sending)}
         <button class="ph-pass" type="button" data-action="ph-pass" data-testid="disco-pass" ${sent?.pass && edit !== k ? 'disabled' : ''}>Weet ik niet</button>
+        ${passCountHtml(g.mine?.passes)}
       </div>`,
       foot: '<p class="ph-listen" data-testid="listen-hint"><span class="ph-eq is-small" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Luister naar de muziek</p>',
     };
@@ -578,7 +583,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const fast = x.fast ? '<p class="ph-fast" data-testid="disco-fastest"><span aria-hidden="true">⚡</span><b>Snelste!</b><span>Als eerste goed</span></p>' : '';
     const joker = x.joker ? '<div class="ph-joker-won" data-testid="disco-joker-earned" role="status"><span class="ph-joker-card" aria-hidden="true">🃏</span><span class="ph-joker-won-text"><b>Joker verdiend!</b><small>Zet hem in op elke kleur.</small></span></div>' : '';
     const over = x.over ? `<p class="ph-streak-over" data-testid="disco-streak-over">Reeks voorbij <small>(${x.over} op rij, mooi!)</small></p>` : '';
-    const extras = flame || fast || joker || over ? `<div class="ph-extras">${flame}${fast}${joker}${over}</div>` : '';
+    const gift = g.disco.gift ? `<div class="ph-gift-won" data-testid="disco-gift-earned" role="status"><span class="ph-gift-ico" aria-hidden="true">🎁</span><span class="ph-gift-text"><b>Troostvakje!</b><small>${g.mine.passes?.every || 5}× niet geweten: je krijgt een gratis vakje.</small></span></div>` : '';
+    const extras = flame || fast || joker || over || gift ? `<div class="ph-extras">${gift}${flame}${fast}${joker}${over}</div>` : '';
     return {
       main: `<div class="ph-verdict" data-testid="disco-verdict" data-verdict="${vv}" role="status">
           <span class="ph-v-word">${esc(word)}</span>${sub ? `<span class="ph-v-sub">${esc(sub)}</span>` : ''}
@@ -603,7 +609,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const vv = r ? myVerdict(v) : null;
     const jokerOn = revealed && jokerActive(v);
     const onJoker = revealed && chipOnJoker(v);
-    const choosing = revealed && r?.correct && !d.waitingForHost && (d.choosable.length > 0 || jokerOn);
+    const gift = revealed && !!d.gift;
+    const choosing = revealed && mayChoose(v) && (d.choosable.length > 0 || jokerOn);
     // the joker can be used: right, decided, a joker in hand (jokerSquares is empty otherwise)
     const canJoker = revealed && r?.correct && !d.waitingForHost && (d.jokerSquares || []).length > 0 && (!g.mine.bingo || onJoker);
     const pill = vv ? `<span class="ph-pill is-${vv}" data-testid="disco-verdict" data-verdict="${vv}">${vv === 'right' ? `${icons.check}<span>Goed!</span>` : vv === 'wrong' ? `${icons.cross}<span>Helaas</span>` : vv === 'pass' ? '<span>Weet ik niet</span>' : vv === 'none' ? '<span>Geen antwoord</span>' : '<span>Twijfel</span>'}</span>` : '';
@@ -611,6 +618,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const winner = revealed && isWinner(v);
     if (winner) line = `<p class="ph-instr is-bingo" data-testid="disco-choose" data-state="bingo"><b class="ph-bingo-badge" data-testid="disco-bingo">BINGO!</b><span>Je hebt ${esc(winText(win))}</span></p>`;
     else if (choosing && d.choice == null && jokerOn) line = '<p class="ph-instr is-todo is-joker" data-testid="disco-choose" data-state="joker"><span class="ph-joker-ico" aria-hidden="true">🃏</span><span>Kies zelf een open vakje</span></p>';
+    else if (gift && choosing && d.choice == null) line = `<p class="ph-instr is-todo is-gift" data-testid="disco-choose" data-state="gift"><span class="ph-gift-ico" aria-hidden="true">🎁</span><span data-testid="disco-gift"><b>Troostvakje!</b> <span class="ph-gift-why">${g.mine.passes?.every || 5}× niet geweten: kies</span><span class="ph-gift-short">Kies</span> zelf een open vakje, elke kleur mag.</span></p>`;
     else if (choosing && d.choice == null) line = `<p class="ph-instr is-todo" data-testid="disco-choose" data-state="choose"><span>Kies zelf een</span> ${catChip(d.cat)} <span>vakje</span></p>`;
     else if (choosing && onJoker) line = '<p class="ph-instr is-done is-joker" data-testid="disco-choose" data-state="joker-chosen"><span class="ph-joker-ico" aria-hidden="true">🃏</span><span>Joker ingezet!</span></p>';
     else if (choosing) line = `<p class="ph-instr is-done" data-testid="disco-choose" data-state="chosen">${icons.check}<span>Fiche gelegd! Ander vakje? Tik erop.</span></p>`;
@@ -633,8 +641,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     return {
       // the countdown is its own moment on the server clock: a redraw does not restart it
       keys: { foot: JSON.stringify([foot, d.nextAt ?? null]) },
-      head: `${stop}<div class="ph-cardhead${pill ? '' : ' no-pill'}">${pill}${line}</div>${explain}`,
-      main: `<div class="ph-cardbox${joker ? ' has-joker' : ''}">${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable || [], joker: jokerOn ? d.jokerSquares : [], jokerChips: jokerChips(v), choice: d.choice, cat: choosing ? d.cat : null, name: v.you?.name })}</div>`,
+      head: `${stop}<div class="ph-cardhead${pill ? '' : ' no-pill'}${gift && d.choice == null ? ' is-gift' : ''}">${pill}${line}</div>${explain}`,
+      main: `<div class="ph-cardbox${joker ? ' has-joker' : ''}">${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable || [], joker: jokerOn ? d.jokerSquares : [], jokerChips: jokerChips(v), choice: d.choice, cat: choosing && !gift ? d.cat : null, name: v.you?.name })}</div>`,
       // the joker control takes the place of the waiting line (the round is not over while it is there)
       foot: `${next}${foot}`,
     };

@@ -19,6 +19,7 @@ import { playerId, JOIN_KEY, PLAYER_ID_KEY } from './client-session.js';
 import { HOST_ID_KEY, MULTI_SEED_KEY } from './host-session.js';
 import { getClientId, getLinks, getSettings, isConnected, subscribe as onSpotify } from '../spotify.js';
 import { isAvatar, isReaction, REACT_GAP_MS } from './party.js';
+import { UNDO_GRACE_MS } from './undo.js';
 import { LINKS_FEATURE } from './server-protocol.js';
 
 /**
@@ -530,6 +531,11 @@ export function createServerClientSession({ code, name, avatar: picked = null })
           emit();
           return;
         }
+        if (m.t === 'note') {
+          notice = { message: String(m.message || ''), kind: 'info' };
+          emit();
+          return;
+        }
         if (m.t === 'state' && m.view) {
           const step = `${m.view.phase}:${m.view.game?.round ?? ''}`;
           if (step !== lastStep && link.online && !leaving) { lastStep = step; saveSeat(code, id, name); } // still seen
@@ -538,6 +544,8 @@ export function createServerClientSession({ code, name, avatar: picked = null })
           if (Number.isFinite(meta?.now)) clock = meta.now - Date.now();
           const g = view.game;
           const quiz = g?.kind === 'quiz'; // one answer, sent once: never repeated
+          // an answer of a game that is over (or taken back) never goes into another one
+          if (view.phase === 'lobby' || view.phase === 'won') lastSent = null;
           if (pendingAnswer && (!g || view.phase !== 'answering' || g.round !== pendingAnswer.round || g.answer || g.quiz?.choice != null)) pendingAnswer = null;
           else if (pendingAnswer && !quiz) link.send({ t: 'answer', round: pendingAnswer.round, answer: pendingAnswer.answer });
           // a restarted server may have lost this round's answer: give it again
@@ -786,6 +794,8 @@ export function createServerHostSession() {
   const send = (msg) => {
     if (!link?.send(msg)) throw new Error('Even geen verbinding met de server. Probeer het zo opnieuw.');
   };
+  // the round this screen shows: the server ignores a move made for another one (a double tap)
+  const shownRound = () => { const r = st?.lead?.room?.game?.round; return Number.isInteger(r) ? { round: r } : {}; };
 
   const api = {
     isServer: true,
@@ -869,17 +879,24 @@ export function createServerHostSession() {
     supports: (f) => !!link?.supports(f),
     /** Discobingo: Goed (ok true) or Fout on a player's answer (a doubt, or a flip). */
     judge(pid, ok) { send({ t: 'judge', pid, ok: !!ok }); },
-    reveal() { send({ t: 'reveal' }); },
+    reveal() { send({ t: 'reveal', ...shownRound() }); },
     /** Quiz: the song plays on this phone, the thinking time may start. */
     quizPlaying(round) { return !!link?.send({ t: 'playing', round }); },
     serverNow: () => Date.now() + clock,
     override(pid) { send({ t: 'override', pid }); },
-    next() { send({ t: 'next' }); },
-    /** Discobingo: "Wacht nog" (no automatic reveal this round). */
+    next() { send({ t: 'next', ...shownRound() }); },
+    /** The step the leader can still go back on: { id, what, round, phase, until (server time), ms }, or null. */
+    undoInfo() {
+      const u = st?.meta?.undo;
+      return u && u.until + UNDO_GRACE_MS > api.serverNow() ? u : null;
+    },
+    /** "Terug" (server feature 'undo'). */
+    undo() { const u = st?.meta?.undo; if (u) send({ t: 'undo', id: u.id }); },
+    /** Discobingo: "Wacht nog" (no automatic reveal this round); after the reveal: Automodus waits. */
     hold() { const g = st?.view?.game; if (g) send({ t: 'hold', round: g.round }); },
     /** Discobingo, on a bingo stop: go on for 'line2' / 'full', or stop (the prize ceremony). */
-    goOn(win) { send({ t: 'continue', win }); },
-    finish() { send({ t: 'finish' }); },
+    goOn(win) { send({ t: 'continue', win, ...shownRound() }); },
+    finish() { send({ t: 'finish', ...shownRound() }); },
     toLobby() { send({ t: 'lobby' }); },
     remove(pid) { send({ t: 'remove', pid }); },
     /** The owner takes the lead back. */

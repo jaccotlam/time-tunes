@@ -1,0 +1,184 @@
+/* The spelleider's phone (room-host.js, host-dock.js): the dock under the thumb, the tap guard,
+   "Terug", the menu and the screen lock; and "Je kamer staat nog open" on the start screen. */
+
+/* ---------- the dock: the same place in every phase ---------- */
+body.tt-host .app { padding-bottom: 0; }
+body.tt-host .screen-room-host { min-height: calc(100vh - var(--safe-t) - 10px); min-height: calc(100dvh - var(--safe-t) - 10px); }
+@media (min-width: 700px) {
+  body.tt-host .screen-room-host { min-height: calc(100dvh - var(--safe-t) - 28px); }
+}
+.screen-room-host [data-region="cta"] {
+  margin: auto -16px 0; padding: 14px 16px calc(var(--safe-b) + 12px);
+  background: linear-gradient(to top, var(--bg) calc(100% - 18px), rgba(23, 11, 36, 0));
+}
+.screen-room-host [data-region="cta"]:empty { padding: 0 16px calc(var(--safe-b) + 12px); background: none; }
+.screen-room-host [data-region="cta"] > .sticky-cta { margin: 0; padding: 0; background: none; }
+/* what scrolls into view (a focused judging row) stops above the dock */
+body.tt-host { scroll-padding-bottom: 180px; }
+html:has(body.tt-host) { scroll-padding-bottom: 180px; }
+
+@media (min-width: 900px) {
+  .screen-room-host [data-region="cta"] { width: min(560px, 100%); margin: auto auto 0; }
+  .screen-room-host.is-disco:is(.view-answering, .view-revealed) [data-region="cta"] { width: calc((100% - 32px) / 2.08 + 32px); margin: auto -16px 0 auto; }
+}
+
+/* ---------- tap guard: full colour, a light sweep fills the button ---------- */
+.is-settling .btn[data-locked]:disabled { opacity: 1; cursor: default; position: relative; overflow: hidden; }
+.is-settling .btn[data-locked]::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; background: rgba(255, 255, 255, .22); transform-origin: left;
+  animation: settle var(--settle, .7s) linear var(--settle-delay, 0s) both;
+}
+@keyframes settle { from { transform: scaleX(0); } 85% { opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
+
+/* ---------- Onthul: who is still busy, and the second tap ---------- */
+.host-waiting { margin: 0 0 8px; text-align: center; font-size: .92rem; color: var(--muted); }
+.host-waiting.is-all { color: var(--good); font-weight: 700; }
+.room-reveal { position: relative; }
+.room-reveal.is-armed {
+  overflow: hidden; background: #3a2740; color: var(--mustard); border: 3px solid var(--mustard); box-shadow: none; font-size: 1.08rem; line-height: 1.25;
+}
+.room-reveal.is-armed:disabled { opacity: 1; cursor: default; }
+.room-reveal-drain { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; }
+.room-reveal-drain i { display: block; height: 100%; background: var(--mustard); transform-origin: left; animation: drain linear both; }
+@keyframes drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* ---------- "Terug" ---------- */
+.undo-bar {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 6px 6px 8px 14px;
+  border-radius: 18px; background: var(--surface); border: 1px solid rgba(185, 140, 255, .55);
+}
+.undo-text { flex: 1; min-width: 0; margin: 0; font-weight: 700; font-size: .95rem; line-height: 1.25; }
+.undo-btn { flex: none; min-height: 44px; max-width: 68%; line-height: 1.2; color: var(--mustard); border-color: rgba(255, 198, 73, .5); }
+.undo-line { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(0, 0, 0, .35); }
+.undo-line i { display: block; height: 100%; background: var(--mustard); transform-origin: left; transition: transform .25s linear; }
+.rp.is-leaving, .host-menu-players li.is-leaving { opacity: .4; }
+
+/* ---------- top: round, connection, the Automodus switch ---------- */
+.screen-room-host .room-bar .room-round-chip { flex: 1; }
+/* a narrow phone with the switch beside it: the round says enough */
+@media (max-width: 479.98px) { .room-bar:has(.host-auto) .room-round-game { display: none; } }
+.host-auto {
+  margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; cursor: pointer;
+  border-radius: 999px; border: 2px solid var(--line); font-weight: 800; font-size: .9rem; color: var(--muted);
+}
+.host-auto:has(input:checked) { border-color: var(--teal); background: rgba(46, 211, 192, .18); color: var(--text); }
+.host-auto input { appearance: none; -webkit-appearance: none; order: 2; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .18); cursor: pointer; }
+.host-auto input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+.host-auto input:checked { background: var(--teal); }
+.host-auto input:checked::after { transform: translateX(18px); }
+.disco-auto-row .btn { flex: none; }
+
+/* ---------- above the start button ---------- */
+.host-summary {
+  display: block; width: 100%; min-height: 44px; margin-bottom: 4px; padding: 0 8px; background: none; border: 0; cursor: pointer;
+  color: var(--muted); font-size: .9rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline dotted; text-underline-offset: 4px;
+}
+.host-summary:focus-visible, .host-menu-item:focus-visible, .press:focus-visible, .resume-room:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+
+/* ---------- bingo stop: the two ways on side by side, Stop apart below ---------- */
+.disco-go { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.screen-room-host .disco-go .btn-xl { font-size: 1rem; line-height: 1.2; padding: 8px 10px; min-height: 60px; gap: .35em; }
+.screen-room-host .disco-choices .btn-ghost { margin-top: 6px; min-height: 48px; }
+
+/* ---------- the menu, a sheet from below ---------- */
+.sheet-backdrop.is-bottom { z-index: 35; place-items: end center; padding: calc(var(--safe-t) + 24px) 0 0; }
+.sheet.host-menu {
+  width: min(100%, 480px); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; gap: 10px;
+  padding: 14px 16px calc(var(--safe-b) + 16px); background: var(--surface); border: 1px solid var(--line); border-radius: 26px 26px 0 0; box-shadow: var(--shadow);
+}
+@media (min-width: 700px) {
+  .sheet-backdrop.is-bottom { place-items: center; padding: 24px 16px; }
+  .sheet.host-menu { border-radius: 26px; }
+}
+.host-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.host-menu-head h2 { margin: 0; font-size: 1.25rem; }
+.host-menu-h { margin: 4px 0 -4px; font-size: .85rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.host-menu-list, .host-menu-players { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: none; }
+.host-menu-list:empty { display: none; }
+.host-menu-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px; text-align: left; text-decoration: none; cursor: pointer;
+  border-radius: 16px; background: rgba(255, 255, 255, .06); border: 1px solid var(--line); color: var(--text);
+}
+.host-menu-item b { display: block; }
+.host-menu-item small, .host-menu-note { display: block; color: var(--muted); font-size: .82rem; line-height: 1.3; }
+.host-menu-note { margin-top: 2px; text-align: center; }
+.host-menu-players li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 2px 4px 2px 14px; border-radius: 14px; background: rgba(0, 0, 0, .2); }
+.host-menu-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-menu-name small { font-weight: 400; color: var(--muted); }
+.host-menu-danger { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.host-menu-danger p { margin: 0; font-size: .88rem; color: var(--muted); }
+
+/* ---------- press and hold: fills while held ---------- */
+.press {
+  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; padding: 10px 18px;
+  border-radius: 999px; border: 2px solid var(--line); background: rgba(255, 255, 255, .06); color: var(--text); font-weight: 800; cursor: pointer;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; flex: none;
+}
+.press-fill { position: absolute; inset: 0; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, rgba(255, 198, 73, .4), rgba(255, 93, 115, .6)); }
+.press.is-holding .press-fill { animation: press-fill var(--hold, .9s) linear var(--hold-delay, 0s) forwards; }
+@keyframes press-fill { to { transform: scaleX(1); } }
+.press-face { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; pointer-events: none; text-align: center; }
+.press-hint:empty { display: none; }
+.press.is-hint .press-label { display: none; }
+.press.is-hint .press-hint { color: var(--mustard); }
+.press-item { border-radius: 16px; font-weight: 700; }
+.press-danger { border-color: var(--bad); background: rgba(255, 93, 93, .16); color: #ffd0d0; }
+.press-danger .press-fill { background: #c22f45; }
+.press-danger.is-holding { color: #fff; }
+.press-danger.is-hint .press-hint { color: #fff; }
+
+/* ---------- screen lock ---------- */
+.host-locked {
+  position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center;
+  padding: calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 28px); background: var(--bg); touch-action: none; overflow-y: auto;
+}
+.host-locked-body { margin: auto 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.host-locked-ico { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; background: rgba(185, 140, 255, .18); color: var(--multi); }
+.host-locked-ico .ico { width: 38px; height: 38px; }
+.host-locked p { margin: 0; }
+.host-locked-round { color: var(--muted); font-weight: 700; }
+.host-locked-line { font-family: var(--font-display); font-weight: 900; font-size: 1.7rem; line-height: 1.2; }
+.host-locked-note { color: var(--muted); }
+.host-locked-need { margin-top: 12px !important; padding: 12px 20px; border-radius: 999px; font-weight: 900; font-size: 1.15rem; color: var(--ink); background: var(--mustard); animation: need .9s ease-in-out 3 alternate; }
+@keyframes need { to { transform: scale(1.06); } }
+.host-locked.is-needed .host-locked-ico { background: rgba(255, 198, 73, .2); color: var(--mustard); }
+.press-unlock { max-width: 360px; min-height: 76px; border-color: rgba(185, 140, 255, .7); background: var(--surface); }
+
+/* ---------- start screen: the room that is still open ---------- */
+.resume-room {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 56px; padding: 9px 16px; text-decoration: none; color: var(--text);
+  border-radius: 18px; border: 2px solid var(--multi); background: rgba(185, 140, 255, .14);
+}
+.resume-room b { letter-spacing: .08em; color: var(--mustard); }
+.resume-room-go { font-weight: 800; color: var(--mustard); text-decoration: underline; }
+
+/* ---------- the lobby on a phone: categories two by two ---------- */
+@media (max-width: 599.98px) {
+  .screen-room-host .dcat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .screen-room-host .dcat { min-height: 52px; gap: 7px; padding: 5px 20px 5px 5px; }
+  .screen-room-host .dcat-ico { width: 32px; height: 32px; }
+  .screen-room-host .dcat-text { flex: 1; overflow-wrap: anywhere; }
+  .screen-room-host .dcat-text b { font-size: .86rem; }
+  .screen-room-host .dcat-text small { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-settling .btn[data-locked]::after { display: none; }
+  .host-locked-need { animation: none !important; }
+  /* these show how long, so they keep moving */
+  .press.is-holding .press-fill { animation-duration: var(--hold, .9s) !important; }
+  .room-reveal-drain i { animation-duration: 4s !important; }
+}
+
+/* a message must not lie over the dock */
+body.tt-host .toast { top: calc(var(--safe-t) + 66px); bottom: auto; }
+
+/* the end of a game: two buttons in the dock, one below the other */
+.screen-room-host .host-won-cta { display: flex; flex-direction: column; gap: 8px; }
+.screen-room-host .host-won-cta .btn-ghost { width: 100%; min-height: 48px; background: var(--surface); }
+
+/* a bingo stop on a phone: the winner's card comes before the song */
+@media (max-width: 899.98px) {
+  .is-disco .disco-host:has([data-testid="disco-bingo-stop"]) [data-region="main"] { order: 1; }
+}

@@ -26,7 +26,7 @@
 // Everything is deterministic: seed 7 (timetunesr.multiSeed.v1), a fixed playlist.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 import { installFakeItunes, silentWav } from './fake-itunes.mjs';
 // the suites here play the four classic categories (multi-helpers.mjs phone() stores them for a new room)
 import { CLASSIC_KEYS as CATEGORY_KEYS, bestSquare, completeLines, LINES } from '../../app/js/multi/disco.js';
@@ -389,7 +389,7 @@ async function wholeGame(browser, rooms, server) {
     assert(true, `round ${round}: before the reveal no frame holds the song's title/artist or another player's typed text`);
 
     // ----- reveal -----
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await Promise.all([H.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor(), ...phones().map((p) => p.page.locator('[data-testid="screen-room-player"][data-view="revealed"]').waitFor())]);
     await A.getByTestId('disco-verdict').waitFor();
     if (typed) {
@@ -674,7 +674,7 @@ async function hostPlaysGame(browser, rooms, server) {
     await answer(B, '', cat, song, 'pass', round);
     if (round === 1) await shot(H, 'disco-22-host-plays-answering');
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor();
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await H.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
     await H.locator('[data-testid="host-own"] [data-testid="disco-verdict"]').waitFor();
     assert(await H.getByTestId('disco-regie').isVisible() && await noScroll(H), `round ${round}: the regie and the own result fit a phone`);
@@ -736,7 +736,7 @@ async function twoLines(browser, rooms, server, firstCats) {
     await P.evaluate((a) => window.__ttRoom.session.answer(a), ans);
     await P.waitForFunction(() => window.__ttRoom.session.view.game.answer != null);
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 15000 });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await P.waitForFunction(() => window.__ttRoom.session.view.phase === 'revealed');
     const r = await pview(P);
     assert(r.game.reveal.mine.verdict === 'right' && r.game.disco.choosable.length > 0, `fast round ${round} (${cat}): right, a square to choose`);
@@ -889,7 +889,7 @@ async function bingoStages(browser, rooms, server) {
   assert(true, 'the end of the fragment fades out, and the volume is back to full for the next song');
   await sleep(5000); // longer than the countdown would have taken: "Wacht nog" really holds
   assert((await hroom(H)).phase === 'answering', '"Wacht nog": no automatic reveal in this round');
-  await H.getByTestId('room-reveal').click();
+  await reveal(H);
   await H.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
   await stampBest();
   await goOn(H);
@@ -900,7 +900,7 @@ async function bingoStages(browser, rooms, server) {
   cat = (await pview(A)).game.disco.cat;
   await fastAnswer(A, 3, rightFor(cat, song));
   await fastAnswer(B, 3, rightFor(cat, song));
-  await H.getByTestId('room-reveal').click();
+  await reveal(H);
   await H.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
   const bramBefore = (await hspec(H)).game.disco.progress.find((p) => p.name === 'Bram').stamped;
   await B.goto('about:blank');
@@ -921,7 +921,7 @@ async function bingoStages(browser, rooms, server) {
     cat = (await hspec(H)).game.disco.cat;
     await fastAnswer(A, round, rightFor(cat, song));
     await fastAnswer(B, round, { pass: true });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await A.waitForFunction(() => window.__ttRoom.session.view.phase === 'revealed', null, { timeout: 10000 });
     await stampBest();
     // the leader's screen has heard of the chip too (a bingo, or Anouk no longer choosing)
@@ -990,7 +990,7 @@ async function bingoStages(browser, rooms, server) {
  * Automodus: switched on in the lobby; everybody answers, the reveal comes by itself, the
  * result stays 6 seconds in view ("Volgend nummer over …" on leader, tv and phone), then the
  * next song starts by itself, with the music on the leader's device. Switched off during the
- * game (the small switch under the leader's button): the leader goes on by hand again.
+ * game (the switch in the leader's status line): the leader goes on by hand again.
  */
 async function autoPlayGame(browser, rooms, server) {
   const host = await discoPhone(browser, rooms, { seed: 7, ...HOST_TV, viewport: { width: 1280, height: 800 } }, { tracks: TRACKS60 });
@@ -1035,7 +1035,7 @@ async function autoPlayGame(browser, rooms, server) {
   await A.getByTestId('disco-next-auto').waitFor({ state: 'attached', timeout: 8000 });
   const nexts = [(await hspec(H)).game.disco.nextAt, (await pview(A)).game.disco.nextAt, (await D.evaluate(() => window.__ttScreen.session.view.game.disco.nextAt))];
   assert(nexts.every((x) => Number.isFinite(x) && x === nexts[0]), `one shared moment for the next song (${nexts.join(', ')})`);
-  assert(await H.getByTestId('disco-autoplay').isChecked(), 'the switch is under the leader\'s button during the game too');
+  assert(await H.getByTestId('disco-autoplay').isChecked(), 'the switch stays at hand during the game, in the status line');
   await shot(H, 'disco-61-host-autoplay-result');
   await shot(D, 'disco-62-tv-autoplay-result');
   await shot(A, 'disco-63-player360-autoplay-result');

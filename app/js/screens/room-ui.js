@@ -68,19 +68,19 @@ export function connBadge(status, text) {
 }
 
 /** Players as chips: online dot, "answered" tick, score. */
-export function playersHtml(view, { host = false, removable = false } = {}) {
+export function playersHtml(view, { host = false, removable = false, leaving = null } = {}) {
   const answering = view.phase === 'answering';
   return `<ul class="room-players" data-testid="room-players" aria-label="Spelers">
     ${view.players.map((p, i) => {
     const state = !p.online ? 'offline' : answering && p.playing ? (p.answered ? 'answered' : 'thinking') : 'online';
     const label = !p.online ? 'offline' : answering && p.playing ? (p.answered ? 'heeft geantwoord' : 'denkt na') : 'online';
-    return `<li class="rp is-${state}${view.you && p.id === view.you.id ? ' is-you' : ''}" data-testid="room-player-${i}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-online="${p.online}" data-answered="${p.answered}">
+    return `<li class="rp is-${state}${view.you && p.id === view.you.id ? ' is-you' : ''}${leaving === p.id ? ' is-leaving' : ''}" data-testid="room-player-${i}" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-online="${p.online}" data-answered="${p.answered}">
       <span class="rp-dot" aria-hidden="true">${state === 'answered' ? icons.check : ''}</span>
       ${avatarHtml(p, { cls: 'rp-av' })}
       <span class="rp-name">${esc(p.name)}${p.host ? ' <small>(spelleider)</small>' : ''}${view.you && p.id === view.you.id && !host ? ' <small>(jij)</small>' : ''}</span>
       <span class="rp-state">${label}</span>
       ${view.game && p.playing ? `<b class="rp-score" title="score">${p.score}</b>` : ''}
-      ${removable && !p.host ? `<button type="button" class="icon-btn rp-remove" data-action="remove" data-id="${esc(p.id)}" data-name="${esc(p.name)}" aria-label="Verwijder ${esc(p.name)}" data-testid="room-remove-${i}">${icons.close}</button>` : ''}
+      ${removable && !p.host ? `<button type="button" class="icon-btn rp-remove" data-action="remove" data-id="${esc(p.id)}" data-name="${esc(p.name)}" aria-label="Verwijder ${esc(p.name)}" data-testid="room-remove-${i}"${leaving === p.id ? ' disabled' : ''}>${icons.close}</button>` : ''}
     </li>`;
   }).join('')}
   </ul>`;

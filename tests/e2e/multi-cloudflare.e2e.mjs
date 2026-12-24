@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, assert, ROOT } from './helpers.mjs';
-import { phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { mixPhone, ACCOUNTS, PLAYBACK, TOP, CLIENT_ID, shareFavourites, waitShared, myShared } from './multi-mix.e2e.mjs';
 import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
@@ -135,7 +135,7 @@ export default async function run() {
     assert(song?.title && !msgs.includes(song.title) && !msgs.includes(song.previewUrl), 'the song reaches the music phone only');
     await P.getByTestId('answer-pass').click();
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 20000 });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await P.locator('[data-view="revealed"]').first().waitFor({ timeout: 20000 });
     assert(true, 'one round over the Cloudflare version');
     const card = await P.evaluate(() => window.__ttRoom.session.view.game.mine.card.join());
@@ -153,7 +153,7 @@ export default async function run() {
     assert(await P.evaluate(() => window.__ttRoom.session.view.game.mine.card.join()) === card, 'phones reconnect: same round, same card');
     await P.getByTestId('answer-pass').click();
     await H.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 20000 });
-    await H.getByTestId('room-reveal').click();
+    await reveal(H);
     await P.locator('[data-view="revealed"]').first().waitFor({ timeout: 20000 });
     assert(true, 'the game goes on after the restart');
 
@@ -218,7 +218,7 @@ export default async function run() {
     await dround(1);
     await dright();
     await DH.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 15000 });
-    await DH.getByTestId('room-reveal').click();
+    await reveal(DH);
     await DP.waitForFunction(() => window.__ttRoom.session.view.phase === 'revealed');
     const rv = await DP.evaluate(() => window.__ttRoom.session.view);
     assert(rv.game.reveal.mine.verdict === 'right' && rv.game.disco.choosable.length > 0, 'discobingo on Cloudflare: the answer is judged right by the Durable Object');
@@ -284,7 +284,7 @@ export default async function run() {
     assert(![...contributed.values()].some((t) => pm.includes(JSON.stringify(t.title)) && t.spotifyId !== ms.spotifyId) && !pm.includes(JSON.stringify(ms.title)), 'nothing of the mix reached the player before the reveal');
     await MP.getByTestId('answer-pass').click();
     await MH.locator('[data-testid="room-reveal"][data-ready="true"]').waitFor({ timeout: 20000 });
-    await MH.getByTestId('room-reveal').click();
+    await reveal(MH);
     await MP.getByTestId('room-song-by').waitFor({ timeout: 20000 });
     assert(true, 'one round from the mix over the Cloudflare version, with whose favourite it was');
     assert(MH.errors.length === 0 && MP.errors.length === 0, `no page errors in the mix part (${[...MH.errors, ...MP.errors].join('; ')})`);

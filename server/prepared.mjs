@@ -79,6 +79,7 @@ export function resetPrepared(hub, code = 'closed', message = 'De spelleider hee
   delete next.restoredAt;
   delete next.leadPlay;
   hub.state = next;
+  hub.undo = null;
   hub.mixVersion++;
   hub.mixCache = null;
   hub.backupKey = '';
@@ -115,6 +116,7 @@ function editPrepared(hub, patch) {
       ? { ...room, players: [...G.createRoom({ code: hub.code, host: { id: s.ownerId, name: s.ownerName } }).players, ...room.players.filter((x) => x.id !== s.ownerId)] }
       : { ...room, players: room.players.filter((x) => x.id !== s.ownerId) };
   }
+  if (room !== s.room) hub.undo = null; // going back would undo this edit as well
   s.room = room;
   s.prepared = {
     ...p,

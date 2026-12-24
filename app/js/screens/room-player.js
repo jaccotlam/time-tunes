@@ -82,7 +82,7 @@ export function render(root, { params, navigate }) {
     session = viaServer ? createServerClientSession({ code, name: nm }) : createClientSession({ code, name: nm });
     unsub = session.subscribe(() => {
       const n = session.takeNotice();
-      if (n) toast(n.message, { kind: 'warn' });
+      if (n) toast(n.message, { kind: n.kind || 'warn' });
       if (session.meta?.leader && !session.meta.owner) { becomeLeader(); return; }
       ms?.sync(session.meta);
       draw();

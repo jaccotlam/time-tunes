@@ -10,7 +10,7 @@
 import { launch, startServer, assert } from './helpers.mjs';
 import { installFakeItunes, guardDeezer } from './fake-itunes.mjs';
 import { installFakeSpotify, spTrack, spotifyLogin } from './fake-spotify.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, reveal } from './multi-helpers.mjs';
 
 const N = 60; // songs in the list (more than FUN_MIN = 30, so unchecked ones are held back)
 const LIST_ID = 'FeestClassicsAbcdefghi'; // a Spotify playlist id (22 characters)
@@ -122,7 +122,7 @@ export default async function run() {
     assert(during === 47, `the checked songs stay at 47 during the round (${during})`);
 
     // the winner screen / back in the lobby: the check goes on, the next game has them all
-    await host.page.getByTestId('room-reveal').click();
+    await reveal(host.page);
     await host.page.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
     assert(await host.page.evaluate(() => window.__tt.enrich.isPaused()), 'still paused while the round is revealed');
     await host.page.evaluate(() => window.__ttHost.session.toLobby());

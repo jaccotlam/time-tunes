@@ -8,6 +8,7 @@ import {
 } from '../multi/disco.js';
 import { parseYearGuess } from '../bingo.js';
 import { createDiscoBall } from '../discoball.js';
+import { spinButtonInner } from './swipe-spin.js';
 import { icons, esc } from '../ui.js';
 import { avatarHtml, resultMarks, streakMark, jokerMark } from './party-ui.js';
 
@@ -153,15 +154,13 @@ export function catPickerHtml(cats) {
 }
 
 /**
- * The Automodus switch (lobby, and during a game in the leader's bar): the game runs by itself,
- * the result stays AUTO_NEXT_MS in view, then the next song.
+ * The Automodus switch in the lobby: the game runs by itself, the result stays AUTO_NEXT_MS in
+ * view, then the next song. (During a game room-host.js has a small switch at the top.)
  */
-export function autoPlayHtml(settings, { testid = 'disco-autoplay', compact = false } = {}) {
+export function autoPlayHtml(settings, { testid = 'disco-autoplay' } = {}) {
   const on = settings?.autoPlay === true;
-  const note = compact
-    ? (on ? 'Het spel loopt vanzelf door' : 'Je tikt zelf op volgende')
-    : `Onthult vanzelf, toont de stand ${AUTO_NEXT_MS / 1000} seconden en draait dan de discobal. Bij een bingo of twijfel wacht het op jou.`;
-  return `<label class="check-row disco-autoplay${compact ? ' is-compact' : ''}${on ? ' is-on' : ''}"><input type="checkbox" name="autoPlay" ${on ? 'checked' : ''} data-testid="${testid}"><span><b>Automodus</b> <small class="muted">${esc(note)}</small></span></label>`;
+  const note = `Onthult vanzelf, toont de stand ${AUTO_NEXT_MS / 1000} seconden en draait dan de discobal. Bij een bingo of twijfel wacht het op jou.`;
+  return `<label class="check-row disco-autoplay${on ? ' is-on' : ''}"><input type="checkbox" name="autoPlay" ${on ? 'checked' : ''} data-testid="${testid}"><span><b>Automodus</b> <small class="muted">${esc(note)}</small></span></label>`;
 }
 
 /* ---------- the disco ball with the category banner ---------- */
@@ -231,7 +230,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
     get landed() { return landed; },
     get ball() { return ball; },
     /** d = view.game.disco, now = server time, phase = room phase. */
-    sync(d, { now, phase, round }) {
+    sync(d, { now, phase, round, flick = null }) {
       if (!d?.cat) return;
       lastD = d;
       if (Array.isArray(d.cats) && d.cats.join(',') !== catsKey) { useCats(d.cats); doneFor = null; landed = false; }
@@ -254,7 +253,7 @@ export function createDiscoStage(el, { big = false, onLand = null } = {}) {
       root.dataset.cat = '';
       banner.dataset.cat = '';
       banner.innerHTML = bannerHtml(null);
-      const go = () => ball.spinTo(d.cat, { duration: left }).then((ok) => { if (ok && doneFor === key) setLanded(d.cat); }).catch(() => setLanded(d.cat));
+      const go = () => ball.spinTo(d.cat, { duration: left, ...flick }).then((ok) => { if (ok && doneFor === key) setLanded(d.cat); }).catch(() => setLanded(d.cat));
       // reduced motion: the ball only fades (600 ms), timed to end when the others land
       if (reducedMotion()) { ball.idle(); timers.push(setTimeout(go, Math.max(0, left - 600))); } else go();
       timers.push(setTimeout(() => { if (doneFor === key) { ball.show(d.cat); setLanded(d.cat); } }, left + 700)); // safety net
@@ -349,6 +348,21 @@ export function pickButtonsHtml(cat, d, sent, { action = 'disco-pick', disabled 
 }
 
 /**
+ * Under "Weet ik niet": how close the next "troostvakje" is (game.mine.passes), as dots and
+ * words. Nothing when the server does not send it.
+ */
+export function passCountHtml(passes) {
+  if (!passes?.every) return '';
+  const { count, every, left } = passes;
+  const done = count % every;
+  const hot = left === 1;
+  return `<p class="pass-count${hot ? ' is-hot' : ''}" data-testid="disco-pass-count" data-count="${count}" data-every="${every}">
+    <span class="pass-count-dots" aria-hidden="true">${Array.from({ length: every }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</span>
+    <span>${hot ? 'Nog 1 keer: gratis vakje!' : `🎁 ${done} van ${every}<span class="sr-only"> keer tot een gratis vakje</span>`}</span>
+  </p>`;
+}
+
+/**
  * The answer form of the round's category. `local` = { value } (what is typed, null = take
  * the sent answer). data-state on [data-testid=disco-answer-state]: none | changed | locked | pass.
  */
@@ -389,6 +403,7 @@ export function discoAnswerHtml(view, local, { sending = false } = {}) {
     <div class="ra-actions">
       ${typed ? `<button class="btn btn-primary btn-xl" type="button" data-action="disco-lock" data-testid="disco-lock" ${proposed && changed && !sending ? '' : 'disabled'}>${icons.check}<span>${lockLabel}</span></button>` : ''}
       <button class="btn btn-ghost btn-small" type="button" data-action="disco-pass" data-testid="disco-pass" ${sent?.pass || sending ? 'disabled' : ''}>Weet ik niet</button>
+      ${passCountHtml(g.mine.passes)}
     </div>
   </div>`;
 }
@@ -522,13 +537,15 @@ function chooseHtml(view) {
   const g = view.game;
   const d = g.disco;
   const r = g.reveal?.mine;
-  if (!r?.correct || d.waitingForHost) return '';
+  if (!d.gift && (!r?.correct || d.waitingForHost)) return '';
   const cat = d.cat;
   if (isWinner(view)) {
     return `<p class="disco-bingo" data-testid="disco-bingo" role="status">BINGO!</p>
       <p class="disco-choose" data-testid="disco-choose" data-state="bingo">Je hebt ${esc(winText(d.win))}. Je fiche ligt vast; het spel staat stil tot de spelleider kiest.</p>`;
   }
   if (d.noSquare) return `<p class="disco-choose is-none" data-testid="disco-choose" data-state="nosquare">${catChip(cat)} <span>Geen open vakje van deze kleur meer: je hoeft niets af te stempelen.</span></p>`;
+  if (d.gift && d.choice == null) return `<p class="disco-choose is-todo" data-testid="disco-choose" data-state="gift"><span data-testid="disco-gift">🎁 <b>Troostvakje!</b> Kies zelf een open vakje, elke kleur mag.</span></p>`;
+  if (d.gift) return `<p class="disco-choose is-done" data-testid="disco-choose" data-state="chosen">${icons.check}<span>Fiche gelegd! Ander vakje? Tik erop.</span></p>`;
   if (d.choice == null) return `<p class="disco-choose is-todo" data-testid="disco-choose" data-state="choose"><span>Kies zelf een</span> ${catChip(cat)} <span>vakje op je kaart</span></p>`;
   return `<p class="disco-choose is-done" data-testid="disco-choose" data-state="chosen">${icons.check}<span>Fiche gelegd. Liever een ander ${esc(catShort(cat).toLowerCase())}-vakje? Tik erop.</span></p>`;
 }
@@ -698,8 +715,7 @@ export function bingoChoicesHtml(view, { autoPlay = false } = {}) {
   const go = (win, label) => `<button class="btn btn-primary btn-xl" type="button" data-action="disco-continue" data-win="${win}" data-testid="disco-go-${win}">${icons.restart}<span>${esc(label)}</span></button>`;
   return `<div class="sticky-cta disco-choices" data-testid="disco-bingo-choices">
     ${paused}
-    ${b.next.includes('line2') ? go('line2', 'Ga door voor 2 lijnen') : ''}
-    ${b.next.includes('full') ? go('full', 'Ga door voor een volle kaart') : ''}
+    ${b.next.length ? `<div class="disco-go">${b.next.includes('line2') ? go('line2', 'Ga door voor 2 lijnen') : ''}${b.next.includes('full') ? go('full', 'Ga door voor een volle kaart') : ''}</div>` : ''}
     <button class="btn ${b.next.length ? 'btn-ghost' : 'btn-primary btn-xl'}" type="button" data-action="disco-finish" data-testid="disco-finish">${icons.trophy}<span>Stop: naar de prijsuitreiking</span></button>
   </div>`;
 }
@@ -719,7 +735,7 @@ export function discoResultsHtml(view) {
     ${rs.map((r, i) => {
     const v = verdictOf(r);
     const vd = VERDICT[v];
-    const extra = v === 'right' ? (r.noSquare ? 'geen vakje meer' : r.stamped != null ? 'afgestempeld' : pending.has(r.id) ? 'kiest een vakje' : '') : v === 'doubt' ? 'spelleider beslist' : '';
+    const extra = r.gift ? (r.stamped != null ? '🎁 gratis vakje gelegd' : pending.has(r.id) ? '🎁 kiest een gratis vakje' : '🎁 troostvakje') : v === 'right' ? (r.noSquare ? 'geen vakje meer' : r.stamped != null ? 'afgestempeld' : pending.has(r.id) ? 'kiest een vakje' : '') : v === 'doubt' ? 'spelleider beslist' : '';
     return `<li class="dr is-${v}${view.you && r.id === view.you.id ? ' is-you' : ''}" data-testid="disco-result-${i}" data-name="${esc(r.name)}" data-verdict="${v}">
       <span class="dr-icon" aria-hidden="true">${vd ? vd.icon() : '–'}</span>
       <span class="dr-name">${avatarHtml(r, { cls: 'dr-av' })}<span class="dr-name-t">${esc(r.name)}${view.you && r.id === view.you.id ? ' <small>(jij)</small>' : ''}</span>${resultMarks(r)}</span>
@@ -766,7 +782,7 @@ export function regieHtml(view) {
       <p class="regie-doubt-head"><b>${doubts.length === 1 ? 'Twijfelgeval' : `${doubts.length} twijfelgevallen`}:</b> goed of fout? Jij beslist.</p>
       <ul class="regie-list">${doubts.map(doubtRow).join('')}</ul></div>` : ''}
     ${others.length ? `<ul class="regie-list" data-testid="disco-regie-list">${others.map(row).join('')}</ul>` : ''}
-    ${empty.length ? `<p class="regie-empty muted small" data-testid="disco-regie-empty">${empty.map((r) => `${esc(r.name)} (${r.pass ? 'weet ik niet' : 'geen antwoord'})`).join(', ')}</p>` : ''}
+    ${empty.length ? `<p class="regie-empty muted small" data-testid="disco-regie-empty">${empty.map((r) => `${esc(r.name)} (${r.pass ? 'weet ik niet' : 'geen antwoord'}${r.gift ? ` · ${r.stamped != null ? '🎁 gratis vakje gelegd' : '🎁 kiest een gratis vakje'}` : ''})`).join(', ')}</p>` : ''}
     ${!rs.length ? '<p class="muted">Niemand deed mee deze ronde.</p>' : ''}
     ${chipsHtml(view)}
     <p class="muted small">Tik op <em>Toch goed</em> of <em>Toch fout</em> om een oordeel om te draaien; dat kan tot de volgende ronde.</p>
@@ -793,20 +809,26 @@ export function discoRoundTitle(view) {
   return `<p class="room-round" data-testid="room-round"><b>Discobingo</b> · ronde ${g.round} · doel: ${esc(winText(g.disco.win))}</p>`;
 }
 
-/** The main button after the reveal: draai / beslis eerst (n) / nummers op (a bingo stop has its own choices). */
-export function nextButtonHtml(view, { left = 1, now = 0, autoPlay = false } = {}) {
+/**
+ * The main button after the reveal: draai / beslis eerst (n) / nummers op (a bingo stop has its own
+ * choices). `canHold`: the Automodus countdown can be stopped for this round ("Wacht").
+ */
+export function nextButtonHtml(view, { left = 1, now = 0, autoPlay = false, canHold = false } = {}) {
   const d = view.game.disco;
   if (d.bingo) return bingoChoicesHtml(view, { autoPlay });
   const doubts = (d.doubts || []).length;
   const state = doubts ? 'doubts' : left ? 'spin' : 'pile';
   const label = { doubts: `Beslis eerst (${doubts})`, spin: 'Draai de discobal', pile: 'Nummers op: naar de uitslag' }[state];
-  const icon = state === 'doubts' ? icons.eye : state === 'spin' ? icons.restart : icons.trophy;
+  const icon = state === 'doubts' ? icons.eye : icons.trophy;
+  const inner = state === 'spin' ? spinButtonInner(label) : `${icon}<span>${esc(label)}</span>`;
   const paused = autoPlay && view.settings?.autoPlay === true && doubts
     ? '<p class="muted small disco-auto-paused" data-testid="disco-autoplay-paused">Automodus wacht op jou: beslis eerst over de twijfel.</p>' : '';
+  const timer = nextTimerHtml(d, now);
+  const auto = timer && canHold ? `<div class="disco-auto-row">${timer}<button class="btn btn-small btn-ghost" type="button" data-action="disco-hold" data-testid="disco-hold-next">Wacht</button></div>` : timer;
+  const held = autoPlay && d.nextHeld && !doubts ? '<p class="muted small disco-auto-held" data-testid="disco-next-held" role="status">Automodus wacht: tik zelf op Draai de discobal.</p>' : '';
   return `<div class="sticky-cta">
-    ${nextTimerHtml(d, now)}${paused}
-    <button class="btn btn-primary btn-xl${state === 'doubts' ? ' is-doubts' : ''}" type="button" data-action="${state === 'doubts' ? 'disco-doubts' : 'next'}" data-testid="room-next" data-state="${state}" data-doubts="${doubts}">${icon}<span>${esc(label)}</span></button>
-    ${autoPlay ? autoPlayHtml(view.settings, { compact: true }) : ''}
+    ${auto}${held}${paused}
+    <button class="btn btn-primary btn-xl${state === 'doubts' ? ' is-doubts' : ''}" type="button" data-action="${state === 'doubts' ? 'disco-doubts' : 'next'}" data-testid="room-next" data-state="${state}" data-doubts="${doubts}">${inner}</button>
   </div>`;
 }
 
