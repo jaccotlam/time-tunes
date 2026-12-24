@@ -11,6 +11,7 @@ import { createDiscoBall } from '../discoball.js';
 import { spinButtonInner } from './swipe-spin.js';
 import { icons, esc } from '../ui.js';
 import { avatarHtml, resultMarks, streakMark, jokerMark } from './party-ui.js';
+import { raceHtml } from './race.js';
 
 // disco.js is the single source of truth for the colours: mirror them as CSS variables
 // (disco.css carries the same values as a fallback for the first paint).
@@ -639,10 +640,14 @@ export function confirmGoOn(names, { host = document.body } = {}) {
 
 /* ---------- the automatic reveal: a subtle shared countdown ---------- */
 
-/** "Resultaat over 4…" with a thin bar, timed by the server's autoAt (tickAutoTimers keeps it running). */
-export function autoTimerHtml(d, now, { testid = 'disco-auto' } = {}) {
+/**
+ * "Resultaat over 4…" under a race to the finish, timed by the server's autoAt (tickAutoTimers
+ * keeps the words running). `driver`: the avatar in the car of the one looking at this screen.
+ */
+export function autoTimerHtml(d, now, { testid = 'disco-auto', driver = '' } = {}) {
   if (!Number.isFinite(d?.autoAt)) return '';
-  return timerHtml(d.autoAt, d.autoMs || 4000, now, { testid, label: 'Resultaat' });
+  const ms = d.autoMs || 4000;
+  return timerHtml(d.autoAt, ms, now, { testid, label: 'Resultaat', track: raceHtml({ at: d.autoAt, ms, now, driver }) });
 }
 
 /** Automodus after the reveal: "Volgend nummer over 6…", timed by the server's nextAt. */
@@ -651,10 +656,11 @@ export function nextTimerHtml(d, now, { testid = 'disco-next-auto' } = {}) {
   return timerHtml(d.nextAt, d.nextMs || AUTO_NEXT_MS, now, { testid, label: 'Volgend nummer' });
 }
 
-function timerHtml(at, ms, now, { testid, label }) {
+function timerHtml(at, ms, now, { testid, label, track = '' }) {
   const left = Math.max(0, at - now);
-  return `<div class="disco-auto" data-testid="${testid}" data-auto-at="${at}" data-auto-ms="${ms}" data-auto-label="${esc(label)}" role="timer" aria-live="off">
-    <span class="disco-auto-bar" aria-hidden="true"><i style="transform:scaleX(${Math.min(1, left / ms).toFixed(3)})"></i></span>
+  const bar = `<span class="disco-auto-bar" aria-hidden="true"><i style="transform:scaleX(${Math.min(1, left / ms).toFixed(3)})"></i></span>`;
+  return `<div class="disco-auto${track ? ' is-race' : ''}" data-testid="${testid}" data-auto-at="${at}" data-auto-ms="${ms}" data-auto-label="${esc(label)}" role="timer" aria-live="off">
+    ${track || bar}
     <span class="disco-auto-text">${autoText(left, label)}</span>
   </div>`;
 }

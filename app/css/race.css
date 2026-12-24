@@ -1,0 +1,84 @@
+/* The race countdown (js/screens/race.js). Every size follows --race-h; every moment follows
+   the server clock through --race-delay / --race-sprint / --race-end. Only transform and
+   opacity animate. */
+.race { --race-h: 52px; --race-car: calc(var(--race-h) * .72 * 128 / 44); --race-zone: calc(var(--race-h) * .72); --race-mark: calc(var(--race-h) * .2);
+  position: relative; display: block; width: 100%; height: var(--race-h); overflow: hidden; border-radius: calc(var(--race-h) * .22);
+  background: linear-gradient(#2c1846, #4a2663); box-shadow: inset 0 0 0 1px var(--line); }
+.race > span { position: absolute; display: block; }
+
+/* asphalt with a kerb and moving centre stripes */
+.race-road { left: 0; right: 0; bottom: 0; height: 40%; overflow: hidden; background: #241a31; }
+.race-road::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 9%; min-height: 2px;
+  background: repeating-linear-gradient(90deg, var(--coral) 0 8px, var(--text) 8px 16px); }
+.race-dashes { position: absolute; left: 0; width: calc(100% + 28px); top: 58%; height: 9%; min-height: 2px; opacity: .55;
+  background: repeating-linear-gradient(90deg, var(--text) 0 14px, transparent 14px 28px); animation: race-road .22s linear infinite; }
+@keyframes race-road { to { transform: translateX(-28px); } }
+
+/* the finish: a chequered strip across the road and a waving flag */
+.race-line { bottom: 0; height: 40%; right: calc(var(--race-zone) - var(--race-mark)); width: var(--race-mark);
+  background: conic-gradient(#fff 25%, #111 0 50%, #fff 0 75%, #111 0) 0 0 / var(--race-mark) var(--race-mark); }
+.race-flag { bottom: 40%; height: 54%; width: 2px; right: calc(var(--race-zone) - var(--race-mark) - 2px); background: var(--text); }
+.race-flag i { position: absolute; left: 2px; top: 0; width: calc(var(--race-h) * .45); height: 62%; transform-origin: left center;
+  background: conic-gradient(#fff 25%, #111 0 50%, #fff 0 75%, #111 0) 0 0 / 50% 66.67%;
+  animation: race-wave .7s ease-in-out infinite alternate, race-wave-hard .16s ease-in-out var(--race-sprint) infinite alternate; }
+@keyframes race-wave { from { transform: skewY(-7deg); } to { transform: skewY(8deg) scaleX(.9); } }
+@keyframes race-wave-hard { from { transform: skewY(-17deg) scaleX(1.05); } to { transform: skewY(17deg) scaleX(.82); } }
+
+/* the lane ends at the finish: at the end of the run the nose of the car is exactly there */
+.race-lane { left: 0; top: 0; bottom: 0; right: var(--race-zone); }
+.race-run { position: absolute; inset: 0; animation: race-run var(--race-ms) cubic-bezier(.4, .12, .7, .6) var(--race-delay) both; }
+@keyframes race-run { from { transform: translateX(calc(var(--race-car) - 100%)); } to { transform: translateX(0); } }
+.race-car { position: absolute; right: 0; bottom: 12%; width: var(--race-car); height: 72%; animation: race-off .4s cubic-bezier(.5, 0, 1, .6) var(--race-end) forwards; }
+@keyframes race-off { to { transform: translateX(calc(var(--race-zone) + var(--race-car) * 1.3)); } }
+.race-svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
+.race-body { animation: race-shake .14s steps(2, jump-none) infinite alternate; }
+@keyframes race-shake { from { transform: translateY(-.7px); } to { transform: translateY(.5px); } }
+.race-spokes { transform-box: fill-box; transform-origin: center; animation: race-spin .3s linear infinite; }
+@keyframes race-spin { to { transform: rotate(1turn); } }
+
+.race-flame { position: absolute; right: 97%; bottom: 24%; width: 14%; height: 18%; transform-origin: right center; border-radius: 80% 20% 20% 80% / 50%;
+  background: linear-gradient(90deg, var(--coral), var(--mustard) 60%, #fff); animation: race-flame .11s ease-in-out infinite alternate; }
+@keyframes race-flame { from { transform: scaleX(.45); opacity: .7; } to { transform: scaleX(1); } }
+.race-speed { position: absolute; right: 101%; top: 0; bottom: 0; width: 55%; }
+.race-speed i { position: absolute; right: 0; width: 55%; height: max(2px, 5%); border-radius: 2px; transform-origin: right center;
+  background: linear-gradient(90deg, transparent, var(--text)); animation: race-wind .34s linear infinite; }
+.race-speed i:nth-child(1) { top: 24%; }
+.race-speed i:nth-child(2) { top: 48%; right: 24%; animation-delay: -.12s; }
+.race-speed i:nth-child(3) { top: 90%; right: 6%; animation-delay: -.23s; }
+.race-speed i:nth-child(n+4) { opacity: 0; width: 90%; animation: race-wind .22s linear var(--race-sprint) infinite; }
+.race-speed i:nth-child(4) { top: 10%; right: 4%; }
+.race-speed i:nth-child(5) { top: 66%; right: 30%; }
+@keyframes race-wind { from { transform: translateX(10%) scaleX(.4); opacity: .9; } to { transform: translateX(-60%) scaleX(1); opacity: 0; } }
+
+/* the finish flash */
+.race-pop { left: calc(100% - var(--race-zone)); top: 45%; width: 0; height: 0; }
+.race-pop i { position: absolute; width: calc(var(--race-h) * .11); height: calc(var(--race-h) * .11); border-radius: 1px; opacity: 0; background: var(--mustard);
+  animation: race-pop .55s ease-out var(--race-end) forwards; }
+.race-pop i:nth-child(3n+2) { background: var(--coral); }
+.race-pop i:nth-child(3n) { background: var(--teal); }
+.race-pop i:nth-child(1) { --x: -1.1; --y: -.4; }
+.race-pop i:nth-child(2) { --x: -.7; --y: -.55; }
+.race-pop i:nth-child(3) { --x: -.25; --y: -.45; }
+.race-pop i:nth-child(4) { --x: .25; --y: -.55; }
+.race-pop i:nth-child(5) { --x: .6; --y: -.3; }
+.race-pop i:nth-child(6) { --x: .5; --y: .25; }
+.race-pop i:nth-child(7) { --x: .15; --y: .45; }
+.race-pop i:nth-child(8) { --x: -.45; --y: .4; }
+.race-pop i:nth-child(9) { --x: -.95; --y: .2; }
+.race-pop i:nth-child(10) { --x: -1.5; --y: -.1; }
+@keyframes race-pop { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate(calc(var(--x) * var(--race-h)), calc(var(--y) * var(--race-h))) rotate(220deg); } }
+
+/* in the countdown: the track above, the words below */
+.disco-auto.is-race { gap: 3px; text-align: center; }
+.ph-m-submitted .disco-auto.is-race { width: min(340px, 100%); }
+.disco-auto-row .race { --race-h: 38px; }
+.disco-auto-row .disco-auto.is-race { gap: 1px; line-height: 1.2; }
+.sd .disco-auto.is-race { width: 100%; max-width: 640px; flex: none; font-size: 1.25rem; }
+.sd .race { --race-h: clamp(84px, 12vh, 108px); }
+
+/* calm: the car only moves up a step each second */
+@media (prefers-reduced-motion: reduce) {
+  .race-run { animation-timing-function: steps(var(--race-steps), end); }
+  .race-car, .race-body, .race-spokes, .race-dashes, .race-flag i { animation: none; }
+  .race-flame, .race-speed, .race-pop { display: none !important; }
+}

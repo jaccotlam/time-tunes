@@ -38,6 +38,7 @@ import {
   createTapGuard, bindHold, undoTexts, undoBarHtml, tickUndoBar, menuHtml, menuIcon, lockHtml,
 } from './host-dock.js';
 import { createRoundMusic, FADE_OUT_MS } from '../fade.js';
+import { avatarOf } from '../multi/party.js';
 import { createFloatLayer, awardsListHtml, avatarSheetHtml, avatarHtml } from './party-ui.js';
 import { hostLobbyAccountHtml, hostSetupAccountHtml, accountName } from './account-bits.js';
 import { setPick, clearPick, takePicked } from './music-bits.js';
@@ -964,7 +965,9 @@ export function render(root, { deck: firstDeck, navigate }) {
     const done = online.filter((p) => p.answered).length;
     // Discobingo: everybody answered -> the shared, subtle countdown to the automatic reveal
     const d = sv.game.kind === 'disco' ? sv.game.disco : null;
-    const auto = d && Number.isFinite(d.autoAt) ? `<div class="disco-auto-row" data-testid="disco-auto-row">${autoTimerHtml(d, serverNow())}<button class="btn btn-small btn-ghost" type="button" data-action="disco-hold" data-testid="disco-hold">Wacht nog</button></div>` : '';
+    // a spelleider who plays along drives their own car
+    const me = session.hostView?.()?.you;
+    const auto = d && Number.isFinite(d.autoAt) ? `<div class="disco-auto-row" data-testid="disco-auto-row">${autoTimerHtml(d, serverNow(), { driver: me ? avatarOf(me) : '' })}<button class="btn btn-small btn-ghost" type="button" data-action="disco-hold" data-testid="disco-hold">Wacht nog</button></div>` : '';
     const held = d?.autoHeld ? '<p class="muted small disco-auto-held" data-testid="disco-auto-held">Deze ronde onthul je zelf.</p>' : '';
     const sure = !!armed && !ready;
     const label = ready ? 'Iedereen is klaar: onthul!' : sure ? armedText(online) : `Onthul (${done}/${online.length})`;
