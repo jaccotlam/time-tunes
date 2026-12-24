@@ -16,6 +16,7 @@ import {
   createDiscoStage, discoCardHtml, catIcon, catChip, answerWords, resultWords, discoResultsHtml,
   proposedAnswer, sameAnswer, verdictOf, winText, QUESTION, HINT, isWinner, autoTimerHtml, nextTimerHtml, tickAutoTimers,
   bingoWhoText, winnerCardHtml, stagesHtml, pickCat, pickButtonsHtml, questionText, mineSentence, passCountHtml,
+  withLate, lateText, keepText,
 } from './room-disco.js';
 import { patch, winnerHtml, confettiHtml, leaderAwayHtml, diagHtml } from './room-ui.js';
 import { icons, esc, vibrate } from '../ui.js';
@@ -32,6 +33,8 @@ const WIN_KEY = 'timetunesr.discoWin.v1'; // sessionStorage: the game end whose 
 const CHIPS_KEY = 'timetunesr.discoJokerChips.v1'; // localStorage: { sig, r: {round: index} } chips placed with a joker on this card
 /** The verdict stays longer when there is something to celebrate (a streak, a joker, snelste). */
 const VERDICT_EXTRA_MS = 1500;
+/** A late chip stays in view this long before the screen of the running round. */
+const LATE_HOLD_MS = 800;
 /** The winner celebration on its own, before the prizes join it. */
 const WIN_CELEBRATE_MS = 3200;
 const ls = {
@@ -73,10 +76,10 @@ export function toGoText(n, win) {
 }
 
 /**
- * getSession(): the player session; send(answer), stamp(index), leave(): the actions;
+ * getSession(): the player session; send(answer), stamp(index), keepJoker(), leave(): the actions;
  * mixHtml(): the mix panel (or null when there is none); serverNow(): server clock.
  */
-export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () => null, serverNow = () => Date.now(), reactBar = null }) {
+export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mixHtml = () => null, serverNow = () => Date.now(), reactBar = null }) {
   let el = null;
   const parts = {};
   let stage = null;
@@ -102,11 +105,46 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
   let win = { k: null, until: 0 }; // the winner celebration (then the prizes)
   let reactOn = null;
   let sawPlay = false; // this page saw the game running (not only its end, as after a reload)
+  // a chip from an earlier round (withLate): the screen as last drawn, what was tapped, the pause after it
+  let lateShown = null;
+  let tap = null; // { round, index | null (keep the joker), at }
+  let hold = null; // { view, until }
+  let explainKeep = { k: null, html: '' }; // the line under the verdict pill, kept when the spelleider goes on
 
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
   // the shared countdown to the automatic reveal moves on between server messages
   const autoTick = setInterval(() => { if (el) tickAutoTimers(el, serverNow()); }, 250);
-  const view = () => getSession()?.view || null;
+  /** The server's view. */
+  const real = () => getSession()?.view || null;
+  /** What this phone shows: a late choice keeps its own round's screen (and a moment longer). */
+  function view() {
+    const v = real();
+    if (hold && (!v || v.phase === 'won' || Date.now() >= hold.until)) hold = null;
+    return hold ? hold.view : withLate(v);
+  }
+
+  /** The late choice came through: keep the card with the chip in view for a moment. */
+  function holdLate(v) {
+    const was = lateShown;
+    if (!was || !v || v.game.disco.late) return;
+    lateShown = null;
+    if (v.phase === 'won' || !v.game.mine || !tap || tap.round !== was.game.round) return;
+    const i = tap.index;
+    if (i != null && (v.game.mine.marks[i] == null || was.game.mine.marks[i] != null)) return;
+    const bingo = !!v.game.mine.bingo && !was.game.mine.bingo;
+    hold = {
+      until: Date.now() + LATE_HOLD_MS,
+      view: {
+        ...was,
+        game: { ...was.game, mine: v.game.mine, disco: { ...was.game.disco, choice: i, canKeep: false, progress: v.game.disco.progress } },
+        held: { phase: v.phase, round: v.game.round, bingo, keep: i == null },
+      },
+    };
+    tap = null;
+    vibrate(bingo ? [60, 40, 60, 40, 220] : 25);
+    later(draw, LATE_HOLD_MS + 30);
+  }
+
   const rk = (v) => `${v.code}|${v.game?.disco?.spunAt ?? ''}|${v.game?.round ?? ''}`;
 
   function sentAnswer(v) {
@@ -134,6 +172,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
   function momentOf(v) {
     const g = v.game;
     const d = g.disco;
+    if (v.lateNow != null) return 'choose';
     if (v.phase === 'won') return 'winner';
     const k = rk(v);
     if (v.phase === 'answering') {
@@ -164,13 +203,13 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       if (seen.k !== k) seen = { k, v: vv, bingo: false, stop: null };
       if (isWinner(v)) return seen.bingo ? 'card' : 'bingo';
       if (vv === 'doubt') return 'verdict';
-      const choosing = mayChoose(v) && d.choice == null && (d.choosable?.length > 0 || jokerActive(v));
+      const choosing = mayChoose(v) && d.choice == null && (d.choosable?.length > 0 || jokerActive(v) || d.canKeep);
       if (choosing) return 'choose';
       return seen.stop === b.win ? 'card' : 'stop';
     }
     if (vv === 'doubt') return 'verdict';
     if (vv && shown.k === k && shown.v === vv && Date.now() < shown.until) return 'verdict';
-    if (mayChoose(v) && (d.choosable?.length || jokerActive(v))) return 'choose';
+    if (mayChoose(v) && (d.choosable?.length || jokerActive(v) || d.canKeep)) return 'choose';
     return 'card';
   }
 
@@ -219,7 +258,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       fast: vv === 'right' && fast,
       streak: vv === 'right' && st >= 2 ? st : 0,
       joker: vv === 'right' && !!g.mine?.jokerEarned,
-      over: ['wrong', 'pass', 'none'].includes(vv) && before != null && before >= 2 ? before : 0,
+      // who was still choosing keeps the streak
+      over: ['wrong', 'pass', 'none'].includes(vv) && !v.game.reveal?.mine?.busy && before != null && before >= 2 ? before : 0,
     };
   }
 
@@ -272,6 +312,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
 
   function onLandLive() {
     const v = view();
+    // still choosing for an earlier round: no splash, no buzz
     if (!v || v.phase !== 'answering') { draw(); return; }
     splash = { k: rk(v), until: Date.now() + SPLASH_MS };
     vibrate(25);
@@ -282,20 +323,27 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
   /* ---------- draw ---------- */
   function draw() {
     const s = getSession();
-    const v = s?.view;
-    if (!el || !v?.game || v.game.kind !== 'disco') return;
+    const rv = s?.view;
+    if (!el || !rv?.game || rv.game.kind !== 'disco') return;
+    holdLate(rv);
+    const v = view();
+    if (v.lateNow != null && !v.held) lateShown = v;
     const g = v.game;
     const d = g.disco;
-    el.dataset.view = v.phase;
+    el.dataset.view = rv.phase;
+    if (rv.game.disco.late && rv.game.mine) el.dataset.late = 'true';
+    else delete el.dataset.late;
     // the reveal and a new spin are moments nobody should miss: the menu steps aside (not mid-mix or mid-leave)
     const pk = `${v.phase}|${g.round}`;
     if (phaseKey && pk !== phaseKey && sheet && !['mix', 'leave'].includes(sheet)) closeSheet();
     phaseKey = pk;
-    if (v.phase !== 'won' && d?.cat) {
+    // the ball and the streak follow the running round, also while this phone still chooses
+    const rg = rv.game;
+    if (rv.phase !== 'won' && rg.disco?.cat) {
       if (!stage) stage = createDiscoStage(parts.ball, { onLand: onLandLive });
-      stage.sync(d, { now: serverNow(), phase: v.phase, round: g.round });
+      stage.sync(rg.disco, { now: serverNow(), phase: rv.phase, round: rg.round });
     }
-    if (v.phase === 'answering' && g.mine && streakIn.k !== rk(v)) { streakIn = { k: rk(v), n: g.mine.streak || 0 }; ss.set(STREAK_KEY, streakIn); }
+    if (rv.phase === 'answering' && rg.mine && streakIn.k !== rk(rv)) { streakIn = { k: rk(rv), n: rg.mine.streak || 0 }; ss.set(STREAK_KEY, streakIn); }
     if (jok.k !== rk(v)) jok = { k: rk(v), on: false };
     if (v.phase !== 'won') sawPlay = true;
     const m = momentOf(v);
@@ -326,7 +374,7 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     }
     if (m === 'question') focusQuestion(v);
     drawReact(v, m);
-    drawSheet(v);
+    drawSheet(rv);
     excitement(v, m);
   }
 
@@ -575,8 +623,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     const g = v.game;
     const r = g.reveal.mine;
     const vv = myVerdict(v);
-    const word = { right: 'GOED!', wrong: 'HELAAS', doubt: '?', pass: 'Jammer', none: 'Te laat' }[vv];
-    const sub = { right: '', wrong: '', doubt: 'De spelleider kijkt naar je antwoord…', pass: 'Je wist het niet', none: 'Je hebt niet geantwoord' }[vv];
+    const word = { right: 'GOED!', wrong: 'HELAAS', doubt: '?', pass: 'Jammer', none: r.busy ? 'Gemist' : 'Te laat' }[vv];
+    const sub = { right: '', wrong: '', doubt: 'De spelleider kijkt naar je antwoord…', pass: 'Je wist het niet', none: r.busy ? 'Je was nog een vakje aan het kiezen' : 'Je hebt niet geantwoord' }[vv];
     const explain = explainText(r, vv);
     const x = verdictExtras(v, vv);
     // the flame grows with the streak (capped, so 10 in a row still fits)
@@ -606,39 +654,49 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
       return { main: '<p class="ph-line ph-big" data-testid="answer-none">Je doet vanaf de volgende ronde mee.</p>', foot: '<p class="ph-line ph-calm" data-testid="room-next-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>Wachten op de volgende ronde…</p>' };
     }
     const revealed = v.phase === 'revealed';
+    const late = v.lateNow != null;
+    const held = v.held || null;
     const r = revealed ? g.reveal?.mine : null;
     const vv = r ? myVerdict(v) : null;
     const jokerOn = revealed && jokerActive(v);
     const onJoker = revealed && chipOnJoker(v);
     const gift = revealed && !!d.gift;
-    const choosing = revealed && mayChoose(v) && (d.choosable.length > 0 || jokerOn);
+    const choosing = revealed && !held && mayChoose(v) && (d.choosable.length > 0 || jokerOn);
+    const canKeep = revealed && !held && !!d.canKeep;
     // the joker can be used: right, decided, a joker in hand (jokerSquares is empty otherwise)
-    const canJoker = revealed && r?.correct && !d.waitingForHost && (d.jokerSquares || []).length > 0 && (!g.mine.bingo || onJoker);
-    const pill = vv ? `<span class="ph-pill is-${vv}" data-testid="disco-verdict" data-verdict="${vv}">${vv === 'right' ? `${icons.check}<span>Goed!</span>` : vv === 'wrong' ? `${icons.cross}<span>Helaas</span>` : vv === 'pass' ? '<span>Weet ik niet</span>' : vv === 'none' ? '<span>Geen antwoord</span>' : '<span>Twijfel</span>'}</span>` : '';
+    const canJoker = revealed && !held && r?.correct && !d.waitingForHost && (d.jokerSquares || []).length > 0 && (!g.mine.bingo || onJoker);
+    const pill = vv ? `<span class="ph-pill is-${vv}" data-testid="disco-verdict" data-verdict="${vv}">${vv === 'right' ? `${icons.check}<span>Goed!</span>` : vv === 'wrong' ? `${icons.cross}<span>Helaas</span>` : vv === 'pass' ? '<span>Weet ik niet</span>' : vv === 'none' ? `<span>${r.busy ? 'Gemist' : 'Geen antwoord'}</span>` : '<span>Twijfel</span>'}</span>` : '';
     let line = '';
     const winner = revealed && isWinner(v);
-    if (winner) line = `<p class="ph-instr is-bingo" data-testid="disco-choose" data-state="bingo"><b class="ph-bingo-badge" data-testid="disco-bingo">BINGO!</b><span>Je hebt ${esc(winText(win))}</span></p>`;
+    if (held?.bingo) line = `<p class="ph-instr is-bingo" data-testid="disco-choose" data-state="late-bingo"><b class="ph-bingo-badge" data-testid="disco-bingo">BINGO!</b><span>${held.phase === 'answering' ? 'Telt bij de onthulling.' : `Je hebt ${esc(winText(win))}`}</span></p>`;
+    else if (held) line = `<p class="ph-instr is-done" data-testid="disco-choose" data-state="late-placed">${icons.check}<span>${held.keep ? 'Joker bewaard!' : 'Fiche gelegd!'} ${held.phase === 'answering' ? `Je doet mee met ronde ${held.round}.` : 'Je doet weer mee.'}</span></p>`;
+    else if (winner) line = `<p class="ph-instr is-bingo" data-testid="disco-choose" data-state="bingo"><b class="ph-bingo-badge" data-testid="disco-bingo">BINGO!</b><span>Je hebt ${esc(winText(win))}</span></p>`;
     else if (choosing && d.choice == null && jokerOn) line = '<p class="ph-instr is-todo is-joker" data-testid="disco-choose" data-state="joker"><span class="ph-joker-ico" aria-hidden="true">🃏</span><span>Kies zelf een open vakje</span></p>';
     else if (gift && choosing && d.choice == null) line = `<p class="ph-instr is-todo is-gift" data-testid="disco-choose" data-state="gift"><span class="ph-gift-ico" aria-hidden="true">🎁</span><span data-testid="disco-gift"><b>Troostvakje!</b> <span class="ph-gift-why">${g.mine.passes?.every || 5}× niet geweten: kies</span><span class="ph-gift-short">Kies</span> zelf een open vakje, elke kleur mag.</span></p>`;
     else if (choosing && d.choice == null) line = `<p class="ph-instr is-todo" data-testid="disco-choose" data-state="choose"><span>Kies zelf een</span> ${catChip(d.cat)} <span>vakje</span></p>`;
     else if (choosing && onJoker) line = '<p class="ph-instr is-done is-joker" data-testid="disco-choose" data-state="joker-chosen"><span class="ph-joker-ico" aria-hidden="true">🃏</span><span>Joker ingezet!</span></p>';
     else if (choosing) line = `<p class="ph-instr is-done" data-testid="disco-choose" data-state="chosen">${icons.check}<span>Fiche gelegd! Ander vakje? Tik erop.</span></p>`;
+    else if (canKeep) line = `<p class="ph-instr is-todo is-joker" data-testid="disco-choose" data-state="joker-or-keep"><span>${esc(keepText(d.cat))}</span></p>`;
     else if (revealed && r?.correct && d.noSquare) line = `<p class="ph-instr" data-testid="disco-choose" data-state="nosquare"><span>Geen open</span> ${catChip(d.cat, { short: true })} <span>vakje meer</span></p>`;
     else if (revealed && r) line = '<p class="ph-instr is-none" data-testid="disco-nothing">Geen vakje deze ronde</p>';
     else if (revealed) line = '<p class="ph-instr is-none" data-testid="disco-nothing">Welkom! Je doet mee vanaf de volgende ronde.</p>';
-    const explain = r && (r.overridden || (r.decided && r.auto === 'doubt')) ? `<p class="ph-explain-small" data-testid="disco-verdict-explain">${esc(explainText(r, vv))}</p>` : '';
+    let explain = r && (r.overridden || (r.decided && r.auto === 'doubt')) ? `<p class="ph-explain-small" data-testid="disco-verdict-explain">${esc(explainText(r, vv))}</p>` : '';
+    if (late) explain = explainKeep.k === rk(v) ? explainKeep.html : '';
+    else if (revealed) explainKeep = { k: rk(v), html: explain };
     const n = myToGo(v);
     const togo = n != null && n > 0 ? `<p class="ph-togo${n === 1 ? ' is-hot' : ''}" data-testid="disco-togo" data-togo="${n}">${esc(toGoText(n, win))}</p>` : '';
     // a bingo stop: who has it, on top of the card (who may still lay a chip does that now)
     const stop = revealed && d.bingo && !winner
       ? `<p class="ph-stop-line" data-testid="disco-stop-banner"><b>BINGO</b> <span>${esc(bingoWhoText(d.bingo))}.${choosing && d.choice == null ? ' Leg nog je fiche!' : ''}</span></p>` : '';
-    const wait = v.phase === 'answering'
+    // a late choice: only this line differs from the screen before the spelleider went on
+    const lateLine = late ? `<p class="ph-line ph-calm ph-late" data-testid="disco-late"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(held ? 'Daar ga je…' : lateText(v, real()?.phase))}</p>` : '';
+    const wait = late ? lateLine : v.phase === 'answering'
       ? ''
       : `<p class="ph-line ph-calm" data-testid="room-next-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>${d.bingo ? 'Het spel staat stil: de spelleider kiest of het doorgaat…' : 'Wachten op de volgende ronde…'}</p>`;
-    const joker = canJoker ? jokerHtml(v, { on: jokerOn, onJoker }) : '';
+    const joker = canJoker ? jokerHtml(v, { on: jokerOn, onJoker, canKeep }) : '';
     // Automodus: the next song starts by itself (lay your chip before it does)
     const next = revealed ? nextTimerHtml(d, serverNow(), { testid: 'disco-next-auto' }) : '';
-    const foot = joker ? `${togo}${joker}` : `${togo}${wait}`;
+    const foot = joker ? `${togo}${joker}${lateLine}` : `${togo}${wait}`;
     return {
       // the countdown is its own moment on the server clock: a redraw does not restart it
       keys: { foot: JSON.stringify([foot, d.nextAt ?? null]) },
@@ -650,18 +708,21 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
   }
 
   /** "Zet joker in": the switch and, plainly, what it costs. */
-  function jokerHtml(v, { on, onJoker }) {
+  function jokerHtml(v, { on, onJoker, canKeep = false }) {
     const d = v.game.disco;
     const n = v.game.mine.jokers + (onJoker ? 1 : 0); // a joker in use is still yours until the next round
     const label = onJoker ? 'Joker terug' : on ? 'Joker uit' : 'Zet joker in';
+    // a chip from an earlier round is final: the joker goes with it at once
+    const late = v.lateNow != null;
     const note = onJoker
       ? (d.choosable.length
         ? `Je joker is weg zodra de volgende ronde begint; verplaats je fiche terug naar ${catChip(d.cat, { short: true })} om hem te houden.`
         : 'Je joker is weg zodra de volgende ronde begint; tik op <b>Joker terug</b> om hem te houden.')
-      : on ? 'Elk open vakje mag nu (★). Ligt je fiche op een andere kleur als de volgende ronde begint, dan is je joker op.'
+      : on ? `Elk open vakje mag nu (★). ${late ? 'Kies je een andere kleur, dan is je joker op.' : 'Ligt je fiche op een andere kleur als de volgende ronde begint, dan is je joker op.'}`
         : `Je hebt ${n === 1 ? 'een joker' : `${n} jokers`}: daarmee mag je fiche op elke kleur.`;
-    return `<div class="ph-joker${on ? ' is-on' : ''}" data-testid="disco-joker">
+    return `<div class="ph-joker${on ? ' is-on' : ''}${canKeep ? ' is-ask' : ''}" data-testid="disco-joker">
       <button type="button" class="ph-joker-btn" data-action="ph-joker" data-testid="disco-joker-toggle" data-on="${on}" aria-pressed="${on}"><span class="ph-joker-card is-small" aria-hidden="true">🃏</span><span>${label}</span></button>
+      ${canKeep ? '<button type="button" class="ph-joker-btn is-keep" data-action="ph-joker-keep" data-testid="disco-joker-keep">Joker bewaren</button>' : ''}
       <p class="ph-joker-note" data-testid="disco-joker-note" data-state="${onJoker ? 'spent' : on ? 'on' : 'off'}">${note}</p>
     </div>`;
   }
@@ -844,6 +905,10 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
     if (a.dataset.action === 'react') return reactBar ? reactBar.onClick(e) : false;
     const v = view();
     const act = a.dataset.action;
+    // the chip just laid stays in view: a second tap does nothing
+    if (hold && ['disco-stamp', 'ph-joker', 'ph-joker-keep'].includes(act)) return true;
+    // one late choice; a second tap while it is on its way does nothing
+    const sending = !!tap && v?.lateNow != null && tap.round === v.game.round && Date.now() - tap.at < 1500;
     switch (act) {
       case 'ph-menu': if (sheet) closeSheet(); else openSheet('menu'); return true;
       case 'ph-close': closeSheet(); draw(); return true;
@@ -870,7 +935,8 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
         if (v?.phase === 'answering') { edit = rk(v); local = { k: rk(v), value: null }; draw(); }
         return true;
       case 'disco-stamp':
-        if (v?.phase === 'revealed' && Number(a.dataset.index) !== v.game.disco.choice) {
+        if (v?.phase === 'revealed' && !sending && Number(a.dataset.index) !== v.game.disco.choice) {
+          tap = { round: v.game.round, index: Number(a.dataset.index), at: Date.now() };
           // a square of another colour goes with the joker; one of the round's colour is a normal stamp
           stamp(Number(a.dataset.index), a.dataset.joker === 'true' ? { joker: true } : undefined);
           vibrate(a.dataset.joker === 'true' ? [20, 40, 20] : 25);
@@ -883,6 +949,9 @@ export function createDiscoPhone({ getSession, send, stamp, leave, mixHtml = () 
           vibrate(15);
           draw();
         }
+        return true;
+      case 'ph-joker-keep':
+        if (v?.phase === 'revealed' && !sending) { tap = { round: v.game.round, index: null, at: Date.now() }; keepJoker(); vibrate(15); }
         return true;
       default: return false;
     }

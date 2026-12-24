@@ -284,6 +284,7 @@ test('server: next op een bingostop, continue en finish gaan terug naar de bingo
   await bingoStop(env2, r2);
   const g = r2.hub.state.room.game;
   r2.hub.state.room = G.stampSquare({ ...r2.hub.state.room, game: { ...g, roundWinners: [] } }, 'playerA1', null);
+  r2.players[0].conn.closed(); // away: only then the app still lays the chip itself
   await r2.send({ t: 'next', round: 1 });
   assert.ok(G.inBingoStop(r2.hub.state.room));
   assert.equal(r2.host.meta().undo.what, 'next');

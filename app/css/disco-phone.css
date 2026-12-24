@@ -80,6 +80,9 @@
 .ph-foot { flex: none; align-items: center; text-align: center; }
 .ph p { margin: 0; }
 .ph-line { color: var(--muted); font-weight: 600; text-align: center; }
+/* still choosing for an earlier round: the dots run along with the text */
+.ph-line.ph-late { display: block; padding: 0 16px; line-height: 1.35; text-wrap: balance; }
+.ph-late .ph-dots { margin-right: 8px; }
 .ph-big { font-size: 1.3rem; color: var(--text); margin: auto 0 !important; }
 .ph-calm { display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
 .ph-dots { display: inline-flex; gap: 4px; }

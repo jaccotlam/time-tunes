@@ -604,7 +604,9 @@ export function createServerClientSession({ code, name, avatar: picked = null })
      * back. `joker: true`: the chip may go on an open square of another colour
      * (view.game.disco.jokerSquares); the joker is spent while it lies there.
      */
-    stamp(index, { joker = false } = {}) { if (view?.game) link.send({ t: 'stamp', round: view.game.round, index, ...(joker ? { joker: true } : {}) }); },
+    stamp(index, { joker = false } = {}) { if (view?.game) link.send({ t: 'stamp', round: view.game.disco?.late?.round ?? view.game.round, index, ...(joker ? { joker: true } : {}) }); },
+    /** Discobingo: only a joker could go on a square, and the player keeps it. */
+    keepJoker() { if (view?.game) link.send({ t: 'stamp', round: view.game.disco?.late?.round ?? view.game.round, index: null, keep: true }); },
     /** The avatar this phone shows (null = the server derives one). */
     get avatar() { return avatar; },
     /** Another avatar (party.js AVATARS): remembered here, sent now (the server takes it in the lobby only). False when not sent. */
@@ -858,7 +860,8 @@ export function createServerHostSession() {
       send({ t: 'answer', round: g.round, answer });
     },
     /** Discobingo: the spelleider playing along stamps a square of their own card (`joker`: see the player session). */
-    stamp(index, { joker = false } = {}) { const g = st?.view?.game; if (g) send({ t: 'stamp', round: g.round, index, ...(joker ? { joker: true } : {}) }); },
+    stamp(index, { joker = false } = {}) { const g = st?.view?.game; if (g) send({ t: 'stamp', round: g.disco?.late?.round ?? g.round, index, ...(joker ? { joker: true } : {}) }); },
+    keepJoker() { const g = st?.view?.game; if (g) send({ t: 'stamp', round: g.disco?.late?.round ?? g.round, index: null, keep: true }); },
     /** The spelleider playing along picks another avatar (lobby only). False when not sent. */
     setAvatar(a) {
       if (!isAvatar(a)) return false;
