@@ -382,6 +382,8 @@ async function mainGame(browser, rooms, server) {
 
     // the display: spin, then listen with the category of the host
     await D.locator('[data-testid="screen-display"][data-moment="listen"]').waitFor({ timeout: 15000 });
+    // the display may be a fraction ahead: wait until the host's ball has landed too
+    await H.locator('[data-testid="disco-category"]:not([data-cat=""])').waitFor({ state: 'attached', timeout: 15000 });
     const hostCat = await attr(H, 'disco-category', 'data-cat');
     assert(await attr(D, 'disco-category', 'data-cat') === cat && hostCat === cat, `round ${round}: category ${cat} on the display and on the host`);
     assert(await D.getByTestId('screen-listen').isVisible(), `round ${round}: "Luister…" on the display`);

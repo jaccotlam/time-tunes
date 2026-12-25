@@ -330,25 +330,32 @@ async function jokerGame(browser, rs, server) {
   await toCard(B);
   await chooseState(B, 'joker-or-keep');
   assert(/Geen open .+-vakje meer\. Zet je joker in of bewaar hem\./.test(await tid(B, 'disco-choose').textContent()) && await tid(B, 'disco-joker-toggle').isVisible(), 'only the joker left: use it or keep it');
+  // the playing spelleider has the chip list in the panel "Regie", behind the avatars
+  await tid(H, 'host-avatars').click();
   await H.locator('[data-testid="disco-chip-row"][data-name="Bram"]').filter({ hasText: 'joker: ja of nee?' }).waitFor();
   await sleep(400);
   await shot(B, '12-joker-choice');
   await tid(B, 'disco-joker-keep').click();
   await H.locator('[data-testid="disco-chip-row"][data-name="Bram"]').waitFor({ state: 'detached' });
+  await tid(H, 'host-panel-close').click();
+  await tid(H, 'host-panel').waitFor({ state: 'detached' });
   assert((await pview(B)).game.mine.jokers === 1, '"Joker bewaren": nothing laid, the joker stays');
 
-  // the spelleider plays along and has not chosen either: goes on, then chooses during round 2
+  // the spelleider plays along and has not chosen either: the game goes on (as Automodus
+  // does; their own screen has no way on before their chip), they choose during round 2
   await chooseState(A, 'joker-or-keep');
+  await tid(H, 'host-must-choose').waitFor();
+  assert(await tid(H, 'room-next').count() === 0 && await tid(H, 'room-go-now').count() === 0, 'no "Volgend" while the playing spelleider still has to choose');
+  await toCard(H);
   const hostCard = await tid(H, 'host-disco-card').innerHTML();
-  await nextAnyway(H, ['Anouk', 'Sanne']);
+  await H.evaluate(() => window.__ttHost.session.next());
   await waitRound(H, 2, { host: true });
   await H.locator('[data-testid="host-own"][data-late="true"]').waitFor();
-  assert(/Kies eerst je vakje, Sanne/.test(await tid(H, 'host-own').textContent()) && await tid(H, 'host-own').getByTestId('disco-answer').count() === 0, 'the playing spelleider keeps the own card first');
+  assert(/Kies eerst je vakje/.test(await tid(H, 'disco-late').textContent()) && /Sanne/.test(await tid(H, 'host-disco-card').evaluate((e) => e.outerHTML)) && await tid(H, 'host-own').getByTestId('disco-answer').count() === 0, 'the playing spelleider keeps the own card first');
   assert(await tid(H, 'host-disco-card').innerHTML() === hostCard, 'the same card');
   await B.getByTestId('disco-answer').waitFor({ timeout: 20000 });
   await A.locator('[data-testid="screen-room-player"][data-late="true"]').waitFor();
   await chooseState(A, 'joker-or-keep');
-  await tid(H, 'host-own').scrollIntoViewIfNeeded();
   await shot(H, '13-host-own-late');
   const own = (await hown(H)).game.mine.marks;
   const sq = quiet(own, await tid(H, 'host-disco-card').locator('[data-choosable="true"]').evaluateAll((els) => els.map((e) => Number(e.dataset.index))));
@@ -375,7 +382,10 @@ async function jokerGame(browser, rs, server) {
   await chooseState(B, 'joker');
   await sleep(300);
   const before = await snapshot(B);
-  await nextAnyway(H, ['Bram']);
+  // the playing spelleider goes on with "Nu door": no dialog, the strip says who still chooses
+  assert(/Bram/.test(await tid(H, 'host-choosing').textContent()), '"… kiest nog": Bram');
+  await H.locator('[data-testid="room-go-now"]:not([disabled])').click();
+  assert(await tid(H, 'disco-confirm').count() === 0, '"Nu door" goes on without a dialog');
   await B.locator('[data-testid="screen-room-player"][data-late="true"]').waitFor({ timeout: 10000 });
   const after = await snapshot(B);
   assert(after.card === before.card && await tid(B, 'disco-joker-toggle').getAttribute('data-on') === 'true', 'the joker stays switched on');

@@ -78,8 +78,13 @@ export function toGoText(n, win) {
 /**
  * getSession(): the player session; send(answer), stamp(index), keepJoker(), leave(): the actions;
  * mixHtml(): the mix panel (or null when there is none); serverNow(): server clock.
+ *
+ * `host`: the same screen inside the spelleider's phone (room-host.js, playing along). The
+ * spelleider's strip and menu take the place of what a player has there, so the lines that
+ * only say "wait for the spelleider" are left out. { big, flick(round), onLand(), cardTestid }
  */
-export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mixHtml = () => null, serverNow = () => Date.now(), reactBar = null }) {
+export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mixHtml = () => null, serverNow = () => Date.now(), reactBar = null, host = null }) {
+  const cardId = host?.cardTestid;
   let el = null;
   const parts = {};
   let stage = null;
@@ -264,17 +269,18 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
   }
 
   /* ---------- mount ---------- */
-  function html(code) {
-    return `<section class="screen ph" data-testid="screen-room-player" data-view="answering" data-code="${esc(code)}" data-moment="">
+  /** `slots` (the spelleider's screen): `tools` in the bar instead of the menu, `after` under the stage. */
+  function html(code, slots = null) {
+    return `<section class="screen ph${slots ? ' screen-room-host is-host-play' : ''}" data-testid="${slots ? 'screen-room-host' : 'screen-room-player'}" data-view="answering" data-code="${esc(code)}" data-moment="">
       <header class="ph-bar">
         <span class="ph-code" data-testid="room-code" aria-label="Kamercode">${esc(code)}</span>
         <span class="conn ph-conn" data-testid="conn-status" data-state="connecting" role="status"><i aria-hidden="true"></i><span class="sr-only">Verbinden…</span></span>
         <span class="ph-round" data-testid="room-round"></span>
         <span class="ph-jokers" data-testid="disco-jokers" data-jokers="0" hidden></span>
-        <button class="ph-menu-btn" type="button" data-action="ph-menu" data-testid="disco-menu" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">${dots}</button>
+        ${slots ? slots.tools : `<button class="ph-menu-btn" type="button" data-action="ph-menu" data-testid="disco-menu" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false">${dots}</button>`}
       </header>
       <div class="ph-banner" data-region="status"></div>
-      <div class="ph-stage">
+      <div class="ph-stage"${slots ? ' data-testid="host-own"' : ''}>
         <div class="ph-ball" aria-hidden="false"></div>
         <div class="ph-fx" aria-hidden="true"></div>
         <div class="ph-moment-host"></div>
@@ -284,7 +290,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
       <div class="ph-sheet-wrap">
         <div class="ph-scrim" data-action="ph-close"></div>
         <section class="ph-sheet" data-testid="disco-sheet" data-page="" role="dialog" aria-modal="true" aria-label="Menu"></section>
-      </div>
+      </div>${slots ? slots.after : ''}
     </section>`;
   }
 
@@ -313,11 +319,12 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
   function onLandLive() {
     const v = view();
     // still choosing for an earlier round: no splash, no buzz
-    if (!v || v.phase !== 'answering') { draw(); return; }
+    if (!v || v.phase !== 'answering') { draw(); host?.onLand(); return; }
     splash = { k: rk(v), until: Date.now() + SPLASH_MS };
     vibrate(25);
     later(draw, SPLASH_MS + 30);
     draw();
+    host?.onLand();
   }
 
   /* ---------- draw ---------- */
@@ -331,8 +338,12 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     const g = v.game;
     const d = g.disco;
     el.dataset.view = rv.phase;
-    if (rv.game.disco.late && rv.game.mine) el.dataset.late = 'true';
-    else delete el.dataset.late;
+    const lateBox = host ? el.querySelector('.ph-stage') : null;
+    for (const box of [el, lateBox]) {
+      if (!box) continue;
+      if (rv.game.disco.late && rv.game.mine) box.dataset.late = 'true';
+      else delete box.dataset.late;
+    }
     // the reveal and a new spin are moments nobody should miss: the menu steps aside (not mid-mix or mid-leave)
     const pk = `${v.phase}|${g.round}`;
     if (phaseKey && pk !== phaseKey && sheet && !['mix', 'leave'].includes(sheet)) closeSheet();
@@ -340,8 +351,8 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     // the ball and the streak follow the running round, also while this phone still chooses
     const rg = rv.game;
     if (rv.phase !== 'won' && rg.disco?.cat) {
-      if (!stage) stage = createDiscoStage(parts.ball, { onLand: onLandLive });
-      stage.sync(rg.disco, { now: serverNow(), phase: rv.phase, round: rg.round });
+      if (!stage) stage = createDiscoStage(parts.ball, { onLand: onLandLive, big: !!host?.big });
+      stage.sync(rg.disco, { now: serverNow(), phase: rv.phase, round: rg.round, flick: host?.flick(rg.round) });
     }
     if (rv.phase === 'answering' && rg.mine && streakIn.k !== rk(rv)) { streakIn = { k: rk(rv), n: rg.mine.streak || 0 }; ss.set(STREAK_KEY, streakIn); }
     if (jok.k !== rk(v)) jok = { k: rk(v), on: false };
@@ -381,7 +392,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
   /** The reaction bar: from the submitted moment on and after the reveal (never on the question). */
   function drawReact(v, m) {
     const s = getSession();
-    const on = !!reactBar && !!s?.supports?.('party') && !!v.you && (m === 'submitted' || m === 'winner' || (v.phase === 'revealed' && (m === 'card' || m === 'choose')));
+    const on = !!reactBar && !!s?.supports?.('party') && !!v.you && (m === 'submitted' || m === 'winner' || (v.phase === 'revealed' && !(v.lateNow != null && real()?.phase === 'answering') && (m === 'card' || m === 'choose')));
     if (on === reactOn) return;
     reactOn = on;
     el.dataset.react = on ? 'on' : 'off';
@@ -449,8 +460,8 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
       return {
         main: `<p class="ph-bingo-word" data-testid="disco-bingo" role="status">BINGO!</p>
           <p class="ph-bingo-sub">Je hebt ${esc(winText(g.disco.win))}!</p>
-          ${discoCardHtml(g.mine, { testid: 'disco-bingo-card', name: v.you?.name, jokerChips: jokerChips(v) })}`,
-        foot: `<p class="ph-line" data-testid="disco-bingo-wait">Je fiche ligt vast. Het spel staat stil: de spelleider kiest of het doorgaat.</p>
+          ${discoCardHtml(g.mine, { testid: cardId || 'disco-bingo-card', name: v.you?.name, jokerChips: jokerChips(v) })}`,
+        foot: `${host ? '' : '<p class="ph-line" data-testid="disco-bingo-wait">Je fiche ligt vast. Het spel staat stil: de spelleider kiest of het doorgaat.</p>'}
           <button class="btn btn-ghost ph-small-btn" type="button" data-action="ph-bingo-done" data-testid="disco-bingo-card-btn">${gridIco}<span>Bekijk je kaart</span></button>`,
       };
     },
@@ -463,7 +474,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
         main: `<p class="ph-bingo-word is-other" data-testid="disco-stop-word" role="status">BINGO!</p>
           <p class="ph-bingo-sub" data-testid="disco-stop-who">${esc(bingoWhoText(b))}</p>
           ${first ? `<div class="ph-stop-card">${winnerCardHtml(first, { testid: 'disco-stop-card' })}</div>` : ''}`,
-        foot: `<p class="ph-line ph-calm" data-testid="disco-stop-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>Het spel staat stil. De spelleider kiest: doorgaan of stoppen.</p>
+        foot: `${host ? '' : '<p class="ph-line ph-calm" data-testid="disco-stop-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>Het spel staat stil. De spelleider kiest: doorgaan of stoppen.</p>'}
           <button class="btn btn-ghost ph-small-btn" type="button" data-action="ph-stop-done" data-testid="disco-stop-card-btn">${gridIco}<span>Bekijk je kaart</span></button>`,
       };
     },
@@ -540,11 +551,13 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
       input = `<input id="ph-input" class="ph-input" type="text" maxlength="60" placeholder="${cat === 'artist' ? 'Artiest of band' : 'Titel'}" value="${esc(val)}" data-testid="disco-text-input" aria-label="${cat === 'artist' ? 'Artiest of band' : 'Titel'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send">`;
     }
     const hint = HINT[cat];
+    // "2 jaar ernaast mag" is the hint too: in the question only where the hint does not fit
+    const [, ask, more] = /^(.*?\?)(?: (.+))?$/.exec(QUESTION[cat]) || [null, QUESTION[cat]];
     return {
       keys: { main: JSON.stringify([k, cat, sent, edit === k, sending]) },
       head: questionHead(cat),
       main: `<div class="ph-q disco-answer" data-testid="disco-answer" data-cat="${esc(cat)}">
-        <label class="ph-q-line" for="ph-input">${esc(QUESTION[cat])}</label>
+        <label class="ph-q-line" for="ph-input">${esc(ask)}${more ? `<span class="ph-q-more"> ${esc(more)}</span>` : ''}</label>
         ${hint ? `<p class="ph-q-hint${cat === 'exact' ? ' is-exact' : ''}${cat === 'year5' ? ' is-wide' : ''}" data-testid="disco-hint">${esc(hint)}</p>` : ''}
         ${input}
         ${stateLine(v, sent)}
@@ -597,7 +610,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
         <p class="ph-sub-answer${sent?.pass ? ' is-pass' : ''}" data-testid="disco-answer-state" data-state="${sent?.pass ? 'pass' : 'locked'}">${esc(words)}</p>
         <div class="ph-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       </div>`,
-      foot: `<p class="ph-count${all ? ' is-all' : ''}" data-testid="disco-answered" data-answered="${answered}" data-total="${total}">${all ? 'Iedereen heeft geantwoord!' : `${answered} van ${total} ${total === 1 ? 'heeft' : 'hebben'} geantwoord`}</p>
+      foot: `${host ? '' : `<p class="ph-count${all ? ' is-all' : ''}" data-testid="disco-answered" data-answered="${answered}" data-total="${total}">${all ? 'Iedereen heeft geantwoord!' : `${answered} van ${total} ${total === 1 ? 'heeft' : 'hebben'} geantwoord`}</p>`}
         ${autoTimerHtml(d, serverNow(), { testid: 'disco-auto', driver: v.you ? avatarOf(v.you) : '' })}
         <button class="ph-edit" type="button" data-action="ph-edit" data-testid="disco-edit">${sent?.pass ? 'Toch een idee?' : 'Wijzig'}</button>`,
     };
@@ -624,8 +637,9 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     const r = g.reveal.mine;
     const vv = myVerdict(v);
     const word = { right: 'GOED!', wrong: 'HELAAS', doubt: '?', pass: 'Jammer', none: r.busy ? 'Gemist' : 'Te laat' }[vv];
-    const sub = { right: '', wrong: '', doubt: 'De spelleider kijkt naar je antwoord…', pass: 'Je wist het niet', none: r.busy ? 'Je was nog een vakje aan het kiezen' : 'Je hebt niet geantwoord' }[vv];
+    const sub = { right: '', wrong: '', doubt: host ? 'Twijfelgeval: beslis hieronder' : 'De spelleider kijkt naar je antwoord…', pass: 'Je wist het niet', none: r.busy ? 'Je was nog een vakje aan het kiezen' : 'Je hebt niet geantwoord' }[vv];
     const explain = explainText(r, vv);
+    const judge = host ? '' : 'Bijna goed, of net niet? Dat beslist de spelleider zo.';
     const x = verdictExtras(v, vv);
     // the flame grows with the streak (capped, so 10 in a row still fits)
     const flame = x.streak ? `<div class="ph-streak" data-testid="disco-streak" data-streak="${x.streak}" style="--s:${Math.min(1 + (x.streak - 2) * 0.18, 2).toFixed(2)}"><span class="ph-flame" aria-hidden="true">🔥</span><b>${x.streak} op rij!</b></div>` : '';
@@ -639,9 +653,9 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
           <span class="ph-v-word">${esc(word)}</span>${sub ? `<span class="ph-v-sub">${esc(sub)}</span>` : ''}
         </div>
         ${extras}
-        ${explain || vv === 'doubt' ? `<p class="ph-v-explain" data-testid="disco-verdict-explain">${esc(explain || 'Bijna goed, of net niet? Dat beslist de spelleider zo.')}${vv === 'doubt' && explain ? ' Bijna goed, of net niet? Dat beslist de spelleider zo.' : ''}</p>` : ''}
+        ${explain || (vv === 'doubt' && judge) ? `<p class="ph-v-explain" data-testid="disco-verdict-explain">${esc(explain || judge)}${vv === 'doubt' && explain && judge ? ` ${judge}` : ''}</p>` : ''}
         ${songHtml(v)}`,
-      foot: vv === 'doubt' ? '<p class="ph-line ph-calm"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>Even geduld…</p>' : '<p class="ph-tap">Tik om verder te gaan</p>',
+      foot: vv === 'doubt' ? (host ? '' : '<p class="ph-line ph-calm"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>Even geduld…</p>') : '<p class="ph-tap">Tik om verder te gaan</p>',
     };
   }
 
@@ -690,18 +704,18 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
       ? `<p class="ph-stop-line" data-testid="disco-stop-banner"><b>BINGO</b> <span>${esc(bingoWhoText(d.bingo))}.${choosing && d.choice == null ? ' Leg nog je fiche!' : ''}</span></p>` : '';
     // a late choice: only this line differs from the screen before the spelleider went on
     const lateLine = late ? `<p class="ph-line ph-calm ph-late" data-testid="disco-late"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(held ? 'Daar ga je…' : lateText(v, real()?.phase))}</p>` : '';
-    const wait = late ? lateLine : v.phase === 'answering'
+    const wait = late ? lateLine : v.phase === 'answering' || host
       ? ''
       : `<p class="ph-line ph-calm" data-testid="room-next-wait"><span class="ph-dots" aria-hidden="true"><i></i><i></i><i></i></span>${d.bingo ? 'Het spel staat stil: de spelleider kiest of het doorgaat…' : 'Wachten op de volgende ronde…'}</p>`;
     const joker = canJoker ? jokerHtml(v, { on: jokerOn, onJoker, canKeep }) : '';
     // Automodus: the next song starts by itself (lay your chip before it does)
-    const next = revealed ? nextTimerHtml(d, serverNow(), { testid: 'disco-next-auto' }) : '';
+    const next = revealed && !host ? nextTimerHtml(d, serverNow(), { testid: 'disco-next-auto' }) : '';
     const foot = joker ? `${togo}${joker}${lateLine}` : `${togo}${wait}`;
     return {
       // the countdown is its own moment on the server clock: a redraw does not restart it
       keys: { foot: JSON.stringify([foot, d.nextAt ?? null]) },
       head: `${stop}<div class="ph-cardhead${pill ? '' : ' no-pill'}${gift && d.choice == null ? ' is-gift' : ''}">${pill}${line}</div>${explain}`,
-      main: `<div class="ph-cardbox${joker ? ' has-joker' : ''}">${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable || [], joker: jokerOn ? d.jokerSquares : [], jokerChips: jokerChips(v), choice: d.choice, cat: choosing && !gift ? d.cat : null, name: v.you?.name })}</div>`,
+      main: `<div class="ph-cardbox${joker ? ' has-joker' : ''}">${discoCardHtml(g.mine, { mode: choosing ? 'choose' : 'show', choosable: d.choosable || [], joker: jokerOn ? d.jokerSquares : [], jokerChips: jokerChips(v), choice: d.choice, cat: choosing && !gift ? d.cat : null, name: v.you?.name, ...(cardId ? { testid: cardId } : {}) })}</div>`,
       // the joker control takes the place of the waiting line (the round is not over while it is there)
       foot: `${next}${foot}`,
     };
@@ -770,7 +784,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     clearTimeout(sheetClear);
     sheet = page;
     parts.wrap.classList.add('is-open');
-    parts.menuBtn.setAttribute('aria-expanded', 'true');
+    parts.menuBtn?.setAttribute('aria-expanded', 'true');
     document.activeElement?.blur?.();
     draw();
     parts.sheet.querySelector('button')?.focus({ preventScroll: true });
@@ -779,7 +793,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     if (!sheet) return;
     sheet = null;
     parts.wrap.classList.remove('is-open');
-    parts.menuBtn.setAttribute('aria-expanded', 'false');
+    parts.menuBtn?.setAttribute('aria-expanded', 'false');
     parts.sheet.dataset.page = '';
     // the content leaves after the slide-out (no hidden copies of testids hang around)
     sheetClear = setTimeout(() => { if (!sheet) { parts.sheet.innerHTML = ''; parts.sheet.__html = null; } }, 320);
@@ -788,11 +802,12 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
   function drawSheet(v) {
     if (!sheet) return;
     if (sheet === 'answers' && !v.game.reveal) sheet = 'menu';
+    if (host && sheet === 'menu') { closeSheet(); return; }
     parts.sheet.dataset.page = sheet;
     patch(parts.sheet, sheetHtml(v, sheet));
   }
 
-  function sheetHead(title, back = true) {
+  function sheetHead(title, back = !host) {
     return `<div class="ph-sheet-head">
       ${back ? `<button class="icon-btn ph-sheet-back" type="button" data-action="ph-sheet" data-page="menu" data-testid="disco-sheet-back" aria-label="Terug">${icons.back}</button>` : '<span class="ph-sheet-grip" aria-hidden="true"></span>'}
       <h2 class="ph-sheet-title">${esc(title)}</h2>
@@ -819,7 +834,7 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     if (page === 'card') {
       const n = myToGo(v);
       const landed = v.phase === 'answering' && stage?.landed;
-      return `${sheetHead('Mijn kaart')}<div class="ph-sheet-card">${g.mine ? discoCardHtml(g.mine, { testid: 'disco-sheet-card', cat: landed ? g.disco.cat : null, name: v.you?.name, jokerChips: jokerChips(v) }) : ''}</div>
+      return `${sheetHead('Mijn kaart')}<div class="ph-sheet-card">${g.mine ? discoCardHtml(g.mine, { testid: cardId || 'disco-sheet-card', cat: landed ? g.disco.cat : null, name: v.you?.name, jokerChips: jokerChips(v) }) : ''}</div>
         <p class="ph-togo${n === 1 ? ' is-hot' : ''}">${esc(n ? toGoText(n, g.disco.win) : g.mine?.bingo ? 'BINGO!' : '')}</p>`;
     }
     if (page === 'answers') {
@@ -983,6 +998,12 @@ export function createDiscoPhone({ getSession, send, stamp, keepJoker, leave, mi
     onClick,
     onInput,
     onKeyDown,
+    openSheet,
+    closeSheet,
+    /** The ball of this screen (the music starts when it has landed). */
+    get stage() { return stage; },
+    /** "Wijzig" is open: the own answer is not final. */
+    get editing() { const v = view(); return !!v && v.phase === 'answering' && edit === rk(v); },
     get moment() { return moment; },
     get sheet() { return sheet; },
     destroy() {

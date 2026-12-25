@@ -6,7 +6,7 @@ import { createDiscoBall } from '../discoball.js';
 import { esc, vibrate, reducedMotion } from '../ui.js';
 
 const BUTTON = '[data-testid="room-next"][data-state="spin"]';
-const BALL = '.disco-stage-host .disco-ball-box';
+const BALL = '.disco-stage-host .disco-ball-box, .ph-ball .disco-ball-box';
 const SLOP = 10;              // px before a press becomes a drag (or stops being a tap)
 const BALL_R = 0.335;         // the ball in its square canvas (discoball.js)
 const BALL_Y = 0.545;         // height of the ball's centre in that canvas
