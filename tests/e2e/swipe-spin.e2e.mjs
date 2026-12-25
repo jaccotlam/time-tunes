@@ -85,13 +85,14 @@ async function onThePhone(ctx) {
   const T = await setup(ctx);
   const { H } = T;
   const cdp = await H.context().newCDPSession(H);
-  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
-  /** Events are sent without waiting for each other, so the speed is the one asked for. */
+  const touch = (type, x, y, at = null) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }], ...(at ? { timestamp: at / 1000 } : {}) });
+  /** The events carry their own times: the speed is the one asked for, however busy this computer is. */
   async function swipe(from, dx, ms, { lift = true, dy = 0 } = {}) {
-    const sent = [touch('touchStart', from.x, from.y)];
+    const t0 = Date.now();
+    const sent = [touch('touchStart', from.x, from.y, t0)];
     const n = Math.max(3, Math.round(ms / 16));
-    for (let i = 1; i <= n; i++) { await H.waitForTimeout(ms / n); sent.push(touch('touchMove', from.x + (dx * i) / n, from.y + (dy * i) / n)); }
-    if (lift) sent.push(touch('touchEnd'));
+    for (let i = 1; i <= n; i++) { await H.waitForTimeout(ms / n); sent.push(touch('touchMove', from.x + (dx * i) / n, from.y + (dy * i) / n, t0 + (ms * i) / n)); }
+    if (lift) sent.push(touch('touchEnd', 0, 0, t0 + ms));
     await Promise.all(sent);
   }
 
@@ -148,13 +149,24 @@ async function onThePhone(ctx) {
 async function onALaptop(ctx, width, height) {
   const T = await setup(ctx, { viewport: { width, height }, isMobile: false, hasTouch: false, userAgent: DESKTOP_AGENT });
   const { H } = T;
-  async function drag(from, dx, ms) {
+  const cdp = await H.context().newCDPSession(H);
+  /**
+   * Press, move and (with `lift`) let go. The events carry their own times, `ms` apart from first
+   * to last: the speed the app measures is the one asked for, however busy this computer is.
+   */
+  async function drag(from, dx, ms, { lift = false } = {}) {
     await H.mouse.move(from.x, from.y);
-    await H.mouse.down();
     const n = Math.max(3, Math.round(ms / 16));
-    const sent = [];
-    for (let i = 1; i <= n; i++) { await H.waitForTimeout(ms / n); sent.push(H.mouse.move(from.x + (dx * i) / n, from.y)); }
+    const t0 = Date.now();
+    const mouse = (type, i) => cdp.send('Input.dispatchMouseEvent', {
+      type, x: from.x + (dx * i) / n, y: from.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: type === 'mouseMoved' ? 0 : 1, timestamp: (t0 + (ms * i) / n) / 1000,
+    });
+    const sent = [mouse('mousePressed', 0)];
+    for (let i = 1; i <= n; i++) { await H.waitForTimeout(ms / n); sent.push(mouse('mouseMoved', i)); }
+    if (lift) sent.push(mouse('mouseReleased', n));
     await Promise.all(sent);
+    // held still, then let go: at the place and the moment it happens
+    return () => cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + dx, y: from.y, button: 'left', buttons: 0, clickCount: 1 });
   }
 
   await T.reveal();
@@ -169,13 +181,12 @@ async function onALaptop(ctx, width, height) {
   await T.stays(r, `${width}: a plain click on the ball starts nothing`);
   assert(await H.getByTestId('swipe-spin-tip').textContent() === 'Sleep en gooi', `${width}: it says how to`);
 
-  await drag(ball, 120, 700);
+  const letGo = await drag(ball, 120, 700);
   await T.shot(`${width}-drag`);
-  await H.mouse.up();
+  await letGo();
   await T.stays(r, `${width}: a slow drag starts nothing`);
 
-  await drag(ball, 260, 120);
-  await H.mouse.up();
+  await drag(ball, 260, 120, { lift: true });
   await H.waitForTimeout(60);
   await T.shot(`${width}-thrown`);
   await T.starts(r, `${width}: a throw with the mouse starts exactly one round`);

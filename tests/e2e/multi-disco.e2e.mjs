@@ -874,6 +874,9 @@ async function bingoStages(browser, rooms, server) {
     if (at == null) return null;
     await A.evaluate(([i, j]) => window.__ttRoom.session.stamp(i, j ? { joker: true } : undefined), [at, joker]);
     await A.waitForFunction((i) => window.__ttRoom.session.view.game.disco.choice === i, at);
+    // the leader's screen has heard of the chip too (a bingo, or Anouk no longer choosing):
+    // goOn() reads there who still chooses, and expects the dialog for them
+    await H.waitForFunction(() => { const d = window.__ttHost.session.spectatorView()?.game?.disco; return d && (d.bingo || (d.chips || []).every((c) => c.name !== 'Anouk' || c.state !== 'choosing')); }, null, { timeout: 10000 });
     return at;
   };
 
