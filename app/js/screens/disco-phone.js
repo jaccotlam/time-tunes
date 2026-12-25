@@ -49,7 +49,7 @@ const ss = {
 
 const yearCat = (cat) => categoryOf(cat)?.kind === 'year';
 
-const CONN_TEXT = {
+export const CONN_TEXT = {
   idle: 'Verbinden…',
   connecting: 'Verbinden…',
   reconnecting: 'Verbinding kwijt, opnieuw proberen…',

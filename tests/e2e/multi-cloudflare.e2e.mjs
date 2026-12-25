@@ -9,8 +9,10 @@
 // Then the "Mix van de groep": the spelleider and a player add their favourites (fake Spotify
 // and iTunes), wrangler restarts (the phones forget their own copy, so the songs can only come
 // from Durable Object storage), and a game from the mix is played.
+// Last: the usage log (Durable Object Usage): what the server counted itself, and /usage.
 // Not part of `npm run test:e2e` (needs the workerd binary); run: npm run test:e2e:cf
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,12 +22,14 @@ import { installFakeItunes } from './fake-itunes.mjs';
 import { mixPhone, ACCOUNTS, PLAYBACK, TOP, CLIENT_ID, shareFavourites, waitShared, myShared } from './multi-mix.e2e.mjs';
 import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
 
+const USAGE_KEY = 'proefsleutel-cloudflare';
 const PORT = 8790 + Math.floor(Math.random() * 100);
 const URL_ = `http://127.0.0.1:${PORT}`;
 
 function startWrangler(persist) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(process.execPath, [join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--log-level', 'warn'], {
+    const proc = spawn(process.execPath, [join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--port', String(PORT), '--ip', '127.0.0.1', '--persist-to', persist, '--log-level', 'warn',
+      '--var', `USAGE_KEY_HASH:${createHash('sha256').update(USAGE_KEY).digest('hex')}`], {
       cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, NO_PROXY: '127.0.0.1,localhost', CI: '1' },
     });
     const t = setTimeout(() => reject(new Error('wrangler dev did not start')), 60000);
@@ -99,6 +103,23 @@ async function bigListsOnWorker() {
   const ob = await old.json();
   const g3 = await (await fetch(`${URL_}/account`, { headers: auth })).json();
   assert(old.status === 400 && ob.code === 'oldapp' && g3.rev === g2.rev && g3.data.playlists.every((p) => p.tracks.length === 2000), `Worker: a save of an old app may not shorten the lists (${old.status} ${ob.message})`);
+}
+
+/** /usage on the real Worker and Durable Object. */
+async function usageOnWorker() {
+  const origin = { origin: URL_ };
+  const get = (key, query = '') => fetch(`${URL_}/usage${query}`, { headers: { ...origin, ...(key ? { authorization: `Bearer ${key}` } : {}) } });
+  const sent = await fetch(`${URL_}/usage`, { method: 'POST', headers: origin, body: JSON.stringify({ type: 'open', device: '00112233ff', kind: 'android', installed: false, version: 'v3-18', host: 'workers' }) });
+  assert(sent.status === 204 && (await sent.text()) === '', 'Worker: POST /usage answers 204 without content');
+  assert((await get('')).status === 401 && (await get('fout')).status === 401, 'Worker: GET /usage without or with a wrong key is refused');
+  const res = await get(USAGE_KEY);
+  const data = await res.json();
+  const types = new Set(data.rows?.map((r) => r.type));
+  assert(res.status === 200 && res.headers.get('cache-control') === 'no-store', 'Worker: GET /usage with the key, not cached');
+  assert(['open', 'kamer', 'start', 'account'].every((t) => types.has(t)), `Worker: the log holds what happened, kept across restarts (${[...types].join()}; ${data.rows.length} rows)`);
+  assert(!/grootlijst|bigowner|Ilse|Sam/.test(JSON.stringify(data)), 'Worker: no names in the log');
+  const page = await (await get(USAGE_KEY, '?limit=1')).json();
+  assert(page.rows.length === 1 && page.next, 'Worker: the log comes in pages');
 }
 
 export default async function run() {
@@ -303,6 +324,7 @@ export default async function run() {
     globalThis.__ttWrangler = wr;
     await bigListsOnWorker();
     wr = globalThis.__ttWrangler;
+    await usageOnWorker();
     assert(H.errors.length === 0 && P.errors.length === 0, `no page errors (${[...H.errors, ...P.errors].join('; ')})`);
   } finally {
     await browser.close();

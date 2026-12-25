@@ -125,3 +125,50 @@ test('het paneel Spelers: wie bezig is en "Nu onthullen"; iemand die weg is telt
   r.sv.players = [{ ...player('h', 'Sanne', true) }, { ...player('a', 'Anouk', false), online: false }];
   assert.equal(everyoneReady(r.sv), true);
 });
+
+/* ---------- Quiz, Bingo en Tijdlijn ---------- */
+
+/** Een ronde van een ander spel; `sent`: de spelleider heeft geantwoord. */
+function table(kind, { phase = 'answering', sent = false, others = true, results = [] } = {}) {
+  const game = kind === 'quiz' ? { quiz: { choice: sent ? 2 : null } } : { answer: sent ? { pass: true } : null };
+  const hv = { phase, you: me, game: { kind, round: 2, mine: {}, ...game } };
+  const sv = {
+    phase, you: me,
+    players: [{ ...player('h', 'Sanne', sent), ...me }, player('a', 'Anouk', others), player('b', 'Bram', others)],
+    game: { kind, round: 2, reveal: phase === 'revealed' ? { results } : null },
+  };
+  return { hv, sv };
+}
+const next = { nextHtml: '<button data-testid="room-next">Volgende</button>' };
+
+for (const kind of ['quiz', 'bingo', 'timeline']) {
+  test(`${kind}: antwoorden, anderen bezig, iedereen klaar, uitslag`, () => {
+    assert.equal(step(table(kind)), 'answer');
+    assert.equal(step(table(kind, { sent: true, others: false })), 'others');
+    assert.equal(step(table(kind, { sent: true })), 'ready');
+    assert.equal(step(table(kind, { phase: 'revealed' })), 'next');
+    assert.match(strip(table(kind, { sent: true, others: false })), /Onthul toch/);
+    assert.match(strip(table(kind, { sent: true })), /data-testid="room-reveal" data-ready="true"/);
+    assert.match(strip(table(kind, { phase: 'revealed' }), {}, next), /data-testid="room-next"/);
+  });
+
+  test(`${kind}: zolang de spelleider moet antwoorden is er geen Onthul en geen Volgend`, () => {
+    for (const others of [true, false]) stays(table(kind, { others }), `anderen ${others ? 'klaar' : 'bezig'}`);
+    assert.match(strip(table(kind)), /2 van 3 klaar/);
+    // een ander vakje of een andere plek gekozen: dat moet eerst verstuurd worden
+    assert.equal(step(table(kind, { sent: true }), { editing: true }), 'answer');
+    stays(table(kind, { sent: true }), 'wijzigen', { editing: true });
+    // tijdens het antwoorden nooit "Volgend", ook niet met een knop bij de hand
+    for (const r of [table(kind), table(kind, { sent: true }), table(kind, { sent: true, others: false })]) assert.doesNotMatch(strip(r, {}, next), ON);
+  });
+}
+
+test('bingo en tijdlijn: een twijfelgeval staat op het hoofdscherm tot het omgedraaid is', () => {
+  const doubt = { id: 'a', name: 'Anouk', correct: false, doubt: true, label: 'Artiest: “x”' };
+  const r = table('bingo', { phase: 'revealed', results: [doubt] });
+  assert.match(strip(r, {}, next), /data-testid="host-doubt-note"/);
+  assert.match(strip(r, {}, next), /data-testid="room-next"/, 'Volgend blijft: oordelen mag, hoeft niet');
+  const turned = table('bingo', { phase: 'revealed', results: [{ ...doubt, correct: true, overridden: true }] });
+  assert.doesNotMatch(strip(turned, {}, next), /host-doubt-note/);
+  assert.match(panelHtml('players', table('bingo', { sent: true, others: false })), /Nu onthullen/);
+});

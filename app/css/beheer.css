@@ -1,0 +1,62 @@
+/* The maker's usage log (#/beheer). Loaded by screens/beheer.js. */
+body[data-route="beheer"] .app { max-width: 560px; }
+.screen-beheer .bh-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.screen-beheer h2 { font-size: 1.2rem; margin: 0; }
+.screen-beheer h2 small { font-family: var(--font); font-size: .82rem; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.screen-beheer p { margin: 0; }
+.bh-label { font-weight: 700; margin-bottom: -6px; }
+.bh-input { min-height: 48px; width: 100%; border-radius: 12px; border: 2px solid var(--line); background: rgba(0, 0, 0, .25); padding: 8px 12px; }
+.bh-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.bh-check input { width: 22px; height: 22px; margin: 0; accent-color: var(--coral); }
+.bh-error { color: #ffc4b5; font-weight: 600; }
+
+.bh-tools { display: flex; flex-direction: column; gap: 6px; }
+.bh-tool-row { display: flex; gap: 8px; }
+.bh-tool-row .btn { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: .9rem; gap: .35em; white-space: nowrap; }
+@media (max-width: 374px) {
+  .bh-tool-row { gap: 6px; }
+  .bh-tool-row .btn { padding: 6px; font-size: .86rem; }
+  .bh-tool-row .ico { display: none; }
+}
+.bh-grid, .bh-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+.bh-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bh-table th, .bh-table td { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.bh-table thead th { font-size: .82rem; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.bh-table thead th, .bh-table tbody td { text-align: right; padding-left: 8px; }
+.bh-table tbody th { text-align: left; font-weight: 400; font-size: .95rem; }
+.bh-table tbody td { font-weight: 800; font-size: 1.1rem; }
+.bh-table tbody tr:last-child > * { border-bottom: 0; }
+
+.bh-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0, 0, 0, .25); }
+.bh-seg button { min-height: 44px; border: 0; border-radius: 999px; background: none; cursor: pointer; font-size: .92rem; font-weight: 700; color: var(--muted); }
+.bh-seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); }
+.bh-seg button:focus-visible, .bh-older summary:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.bh-max { font-size: .85rem; color: var(--muted); }
+.bh-bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; border-bottom: 1px solid var(--line); }
+.bh-bars i { flex: 1; min-width: 0; background: var(--teal); border-radius: 3px 3px 0 0; }
+.bh-bars i:last-child { background: var(--mustard); }
+.bh-axis { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: -6px; }
+
+.bh-games, .bh-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bh-games { gap: 12px; }
+.bh-game-top, .bh-row-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bh-track { height: 8px; border-radius: 999px; background: rgba(0, 0, 0, .25); margin: 4px 0; overflow: hidden; }
+.bh-track i { display: block; height: 100%; background: var(--teal); border-radius: 999px; }
+.bh-games small, .bh-log small { color: var(--muted); font-size: .82rem; }
+.bh-log li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.bh-log li:last-child { border-bottom: 0; }
+.bh-log time { flex: none; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bh-log small { display: block; }
+.bh-older summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; margin: -8px 0; }
+
+/* laptop: the numbers on the left, the log beside them */
+@media (min-width: 900px) {
+  body[data-route="beheer"] .app { max-width: 960px; }
+  .bh-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  .bh-tools { flex-direction: row; align-items: center; justify-content: space-between; }
+  .bh-tool-row .btn { flex: none; padding: 8px 16px; }
+}

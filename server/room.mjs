@@ -10,6 +10,7 @@
 //   now()                         clock (tests use a fake one)
 //   lastSeen(connId)              (optional) extra "last heard" time (CF: auto-answered pings)
 //   wake(at | null)               (optional) call tick() at that time (Node: a timer; CF uses nextTick() for its alarm)
+//   usage(event)                  (optional) one row for the usage log (usage.mjs); never waited for
 // A display ("groot scherm") is a connection that only watches: it says hello with
 // `screen: true` and no id, is never a member or player, gets the spectator view (the same
 // public view a player gets, without anything of its own) and can send nothing but hello /
@@ -34,8 +35,10 @@ import {
 import { sha256Hex } from './sha256.mjs';
 import { cleanHistory, nextGame, markPlayed, emptyHistory, gameSeed } from '../app/js/multi/order.js';
 import { resetPrepared } from './prepared.mjs';
+import { stepTally, finishTally, cancelTally, adoptTally, tallyDue } from './tally.mjs';
 import { isAvatar, avatarOf, isReaction, REACT_GAP_MS, REACT_ROOM_MAX, REACT_ROOM_WINDOW_MS } from '../app/js/multi/party.js';
 import { cleanLinks, linkCounts } from '../app/js/spotify-links.js';
+import * as W from './watch.mjs';
 
 export const ROOM_IDLE_MS = 6 * 60 * 60 * 1000; // a room with no activity for 6 hours expires
 export const UNCLAIMED_MS = 30 * 60 * 1000; // a created room nobody ever connected to
@@ -83,6 +86,7 @@ export function migrateState(state) {
   // how the music plays on the phone of a player who took the lead (see playNow)
   if ('leadPlay' in state && !(state.leadPlay && validId(state.leadPlay.mid) && PLAY_SOURCES.includes(state.leadPlay.play))) delete state.leadPlay;
   state.linkUse = cleanLinkUse(state.linkUse, state.members);
+  W.migrateWatch(state); // "opvallende activiteit" (watch.mjs)
   return state;
 }
 
@@ -174,6 +178,11 @@ export class RoomHub {
   // ---------- lifecycle ----------
   exists() { return !!this.state; }
 
+  /** A row for the usage log: the game never waits for it and never fails on it. */
+  count(event) {
+    try { this.deps.usage?.(event)?.catch?.(() => {}); } catch { /* the log is not the game */ }
+  }
+
   /** A fresh room for its owner. Returns { code, token } (the owner's secret). */
   create({ ownerId, name = '', hostPlays = false, settings = {} }) {
     if (this.state) throw Object.assign(new Error('taken'), { code: 'taken' });
@@ -198,6 +207,7 @@ export class RoomHub {
     };
     this.undo = null;
     this.persist();
+    this.count({ type: 'kamer' });
     return { code: this.code, token };
   }
 
@@ -230,6 +240,7 @@ export class RoomHub {
       away: {},
       played: cleanHistory(snap.played),
     };
+    adoptTally(this.state);
     this.undo = null;
     this.persist();
     return { code: this.code, restored: true };
@@ -289,6 +300,7 @@ export class RoomHub {
     if (!c) return;
     this.conns.delete(connId);
     if (c.mid && this.state) {
+      this.lost(c.mid, this.seenAt(connId, c));
       this.markAway(c.mid);
       if (c.mid === this.state.leaderId && !this.online(c.mid)) {
         this.state.leaderAwaySince = this.now();
@@ -347,7 +359,7 @@ export class RoomHub {
 
   /** The leader may go back from here to `room` (the one before the step; rooms are never mutated). */
   setUndo(room, what, played) {
-    this.undo = makeUndo(room, what, this.now(), { played });
+    this.undo = makeUndo(room, what, this.now(), { played, watch: this.state.watch });
   }
 
   /** The leader goes back one step. Throws GameError 'undo' (wrong id, too late, other players). */
@@ -356,8 +368,12 @@ export class RoomHub {
     const u = this.undo;
     if (!u || id !== u.id) throw new G.GameError('undo', 'Teruggaan kan niet meer.');
     s.room = applyUndo(u, s.room, this.now());
+    if (u.what === 'start' || u.what === 'again') cancelTally(s);
     if (u.played === undefined) delete s.played;
     else s.played = u.played;
+    // back into the earlier game: its own log again; else only drop the undone rounds
+    if (u.what === 'lobby' || u.what === 'again' || u.what === 'start') s.watch = u.watch;
+    else W.rewind(s);
     this.undo = null;
     this.note = UNDO_NOTE; // sent once the whole message went through (guarded)
   }
@@ -372,6 +388,14 @@ export class RoomHub {
   nextEvent() {
     const r = this.state?.room;
     return quizNextEvent(r, QUIZ_START_FALLBACK_MS) ?? G.discoNextEvent(r);
+  }
+
+  /** The last sign of life of a connection (CF: also the auto-answered pings). */
+  seenAt(connId, c) { return Math.max(c.lastSeen, this.deps.lastSeen?.(connId) || 0); }
+
+  /** A player's last connection is gone, for watch.mjs (`seen`: when it was last heard). */
+  lost(mid, seen) {
+    if (this.state && !this.online(mid)) W.left(this.state, mid, W.lostAt(this.now(), seen));
   }
 
   /** A member went offline (left = tapped Verlaat): remember since when, for a full room (freeSeat). */
@@ -405,6 +429,7 @@ export class RoomHub {
     this.undo = null; // other players than before the last step
     delete s.members[pick];
     delete s.away[pick];
+    W.forgetPlayer(s, pick);
     if (s.linkUse) delete s.linkUse[pick];
     this.dropContribution(pick);
     return true;
@@ -428,7 +453,7 @@ export class RoomHub {
     const c = this.conns.get(connId);
     this.conns.delete(connId);
     this.deps.drop?.(connId, 4000, code);
-    if (c?.mid && this.state) { this.markAway(c.mid); this.changed(); }
+    if (c?.mid && this.state) { this.lost(c.mid, c.lastSeen); this.markAway(c.mid); this.changed(); }
     else if (c?.screen) this.refresh();
   }
 
@@ -437,6 +462,7 @@ export class RoomHub {
     const c = this.conns.get(connId);
     if (!c) return;
     const t = this.now();
+    c.prevSeen = this.seenAt(connId, c);
     c.lastSeen = t;
     if (t - c.win > RATE_WINDOW_MS) { c.win = t; c.count = 0; c.pings = 0; }
     const text = typeof raw === 'string' ? raw : null;
@@ -553,6 +579,9 @@ export class RoomHub {
     // the same phone on a new connection (reconnect, second tab): the old one goes
     for (const [other, oc] of this.conns) {
       if (other !== connId && oc.mid === id) {
+        // silent for a while (a sleeping phone that never said so): it was gone since then
+        const seen = this.seenAt(other, oc);
+        if (this.now() - seen > W.QUIET_MS) W.left(s, id, seen);
         this.sendTo(other, { t: 'error', code: 'replaced', message: 'Je speelt in een ander venster of op een ander toestel verder.' });
         this.conns.delete(other);
         this.deps.drop?.(other, 4001, 'replaced');
@@ -560,6 +589,8 @@ export class RoomHub {
     }
     c.mid = id;
     if (s.away && has(s.away, id)) delete s.away[id];
+    if (m.hidden === true) W.left(s, id, this.now(), { hidden: true });
+    else W.returned(s, id, this.now());
     this.attach(connId);
     // the owner's Spotify Client ID goes to the players (a public value; only the form is checked).
     // No cid field (an older app): keep what there is; '' = the owner has none (any more).
@@ -652,8 +683,28 @@ export class RoomHub {
     switch (m.t) {
       case 'answer':
         if (r.game && m.round !== r.game.round) return; // an answer for an earlier song
+        W.returned(s, mid, this.now()); // answering: here again, also when "visible" never came
         s.room = G.submitAnswer(r, mid, m.answer, { now: this.now() });
+        W.answered(s, mid, this.now());
         this.quizCheck();
+        break;
+      // the app on this phone went to the background or came back (nothing anybody sees changes)
+      case 'app': {
+        const c = this.conns.get(connId);
+        const before = [s.gone, s.watch];
+        if (m.hidden === true) W.left(s, mid, this.now(), { hidden: true });
+        else {
+          // came back without ever saying it left: a long silence was the absence
+          if (this.now() - c.prevSeen > W.QUIET_MS) W.left(s, mid, c.prevSeen);
+          W.returned(s, mid, this.now());
+        }
+        if (before[0] !== s.gone || before[1] !== s.watch) this.persist();
+        return;
+      }
+      // the leader: the notice is read, or notices for one player off / on
+      case 'watch':
+        if (m.seen) W.acknowledge(s, m.seen);
+        else W.mute(s, m.pid, m.mute === true);
         break;
       case 'playing':
         if (r.game?.kind === 'quiz' && m.round === r.game.round) s.room = startQuizClock(r, this.now());
@@ -710,6 +761,7 @@ export class RoomHub {
           this.notePlay(mid, play); // the phone that starts the game is the one that plays it
         }
         this.setUndo(r, r.phase === 'won' ? 'again' : 'start', played);
+        delete s.watch; // a new game starts at zero
         break;
       }
       case 'mix-add': {
@@ -796,6 +848,7 @@ export class RoomHub {
         this.undo = null;
         delete s.members[pid];
         if (s.away) delete s.away[pid];
+        W.forgetPlayer(s, pid);
         if (s.linkUse) delete s.linkUse[pid];
         this.dropContribution(pid);
         for (const [other, oc] of [...this.conns]) {
@@ -820,13 +873,14 @@ export class RoomHub {
           s.room = { ...s.room, removed: s.room.removed.filter((x) => x !== mid) };
           this.undo = null;
           delete s.members[mid];
+          W.forgetPlayer(s, mid);
           if (s.linkUse) delete s.linkUse[mid];
           this.dropContribution(mid);
         }
         if (s.leaderId === mid) { s.leaderId = s.ownerId; s.leaderAwaySince = this.online(s.ownerId) ? null : this.now(); }
         this.conns.delete(connId);
         this.deps.drop?.(connId, 1000, 'leave');
-        if (r.game) this.markAway(mid, true);
+        if (r.game) { this.lost(mid, this.now()); this.markAway(mid, true); }
         this.quizCheck(); // the question does not wait for somebody who left
         break;
       }
@@ -937,6 +991,7 @@ export class RoomHub {
       this.deps.drop?.(connId, 4000, code);
     }
     this.conns.clear();
+    finishTally(this.state, code === 'expired' ? this.state?.lastActive : this.now(), (e) => this.count(e));
     this.state = null;
     this.undo = null;
     this.persist();
@@ -950,6 +1005,8 @@ export class RoomHub {
     this.discoCheck();
     if (this.holding) { this.held = true; return; } // a message is being handled: see guarded()
     this.notePlayed();
+    stepTally(this.state, this.now(), (e) => this.count(e));
+    W.syncWatch(this.state, this.now());
     this.persist();
     this.deps.wake?.(this.nextEvent());
     this.refresh();
@@ -1114,6 +1171,9 @@ export class RoomHub {
         // the music phone (and only that one) gets the running song before the reveal
         song: isLeader && g && (r.phase === 'answering' || r.phase === 'revealed') && g.current ? { ...g.songs[g.current] } : null,
       };
+      // "opvallende activiteit": the leading phone only, never in the backup or a view
+      const watch = isLeader ? W.report(s) : null;
+      if (watch) msg.lead.watch = watch;
     }
     return msg;
   }
@@ -1166,6 +1226,7 @@ export class RoomHub {
         this.conns.delete(connId);
         this.deps.drop?.(connId, 4002, 'stale');
         if (c.mid && this.state) {
+          this.lost(c.mid, seen);
           this.markAway(c.mid);
           if (c.mid === this.state.leaderId && !this.online(c.mid)) { this.state.leaderAwaySince = t; this.persist(); }
           this.changed();
@@ -1174,6 +1235,7 @@ export class RoomHub {
     }
     const s = this.state;
     if (!s) return { expired: false, empty: true };
+    if (stepTally(s, t, (e) => this.count(e))) this.persist();
     // Quiz: the safety net for the clock start, and the end of the thinking time
     const g = s.room.game;
     if (g?.kind === 'quiz' && s.room.phase === 'answering') {
@@ -1200,6 +1262,6 @@ export class RoomHub {
     const quiz = this.nextEvent();
     if (quiz != null) return Math.min(quiz, this.conns.size ? this.now() + 15000 : quiz);
     if (this.conns.size) return this.now() + 15000;
-    return s.lastActive + idleLimit(s) + 1000;
+    return Math.min(s.lastActive + idleLimit(s) + 1000, tallyDue(s) ?? Infinity);
   }
 }

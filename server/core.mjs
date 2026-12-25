@@ -13,13 +13,17 @@
 // A write that fails (a full disk, data that can not become JSON) never stops the server: it
 // is logged once and tried again later. Without a file a restart loses every account and
 // prepared room. http() answers the room routes synchronously as before; an /account route
-// answers with a Promise of the same { status, headers, body }.
+// answers with a Promise of the same { status, headers, body }, and so does /usage.
+//
+// The usage log (usage.mjs) lives in memory, with `usageFile` also in one JSON file.
+// `usageKeyHash` is the SHA-256 of the key that may read it (empty: nobody).
 import * as nodeFs from 'node:fs';
 import { dirname, join, basename } from 'node:path';
 import { RoomHub, PREPARED_IDLE_MS } from './room.mjs';
 import { AccountBox, memoryStore, dataQuota, byteLength, PBKDF2_ITERATIONS } from './accounts.mjs';
 import { accountRoute, handleAccount, accountLimiters } from './account-http.mjs';
 import { prepareRoom, preparedOp } from './prepared.mjs';
+import { UsageBook, handleUsage, usageLimiters } from './usage.mjs';
 import {
   LIMITS, DEFAULT_ORIGINS, parseOrigins, originAllowed, corsHeaders, rateLimiter, route, health, createOptions,
   parseJson, versionMismatch, seatQuery,
@@ -36,12 +40,42 @@ export const WRITE_DELAY_MS = 200;
 export const RETRY_MS = 5000;
 export const RETRY_MAX_MS = 60_000;
 
+/** The usage log's storage: a Map, with `file` also written there (atomically, a moment later). */
+function usageStore(fs, file, delay, logError) {
+  const map = new Map();
+  let timer = 0;
+  if (file) {
+    try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) map.set(k, v); } catch (e) { if (e?.code !== 'ENOENT') logError('usage file not read:', e?.message || e); }
+  }
+  const write = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = 0;
+    try {
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(map)), { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+    } catch (e) { logError('usage file not written:', e?.message || e); }
+  };
+  const changed = () => {
+    if (!file || timer) return;
+    timer = setTimeout(write, delay);
+    timer.unref?.();
+  };
+  return {
+    get: (k) => map.get(k),
+    put: (k, v) => { map.set(k, v); changed(); },
+    delete: (k) => { map.delete(k); changed(); },
+    flush: write,
+  };
+}
+
 const hex = (s) => Buffer.from(String(s), 'utf8').toString('hex');
 const unhex = (h) => Buffer.from(h, 'hex').toString('utf8');
 
 export function createRoomServer({
   origins = DEFAULT_ORIGINS, now = Date.now, limits = {}, log = () => {}, accountsFile = '', iterations = PBKDF2_ITERATIONS, accountLimits = {},
   fs = nodeFs, writeDelay = WRITE_DELAY_MS, retryDelay = RETRY_MS, logError = (...a) => console.error(...a),
+  usageFile = '', usageKeyHash = '', usageBook = null,
 } = {}) {
   const L = { ...LIMITS, ...limits };
   const allowed = parseOrigins(origins);
@@ -51,6 +85,15 @@ export function createRoomServer({
   const requestLimit = rateLimiter({ ...L.requestsPerIp, now });
   const socketLimit = rateLimiter({ ...L.socketsPerIp, now });
   let seq = 0;
+
+  // ---------- the usage log ----------
+  const usageData = usageStore(fs, usageFile, Math.max(writeDelay, 1000), logError);
+  const book = usageBook || new UsageBook(usageData, { now });
+  const usageLimits = usageLimiters({ now });
+  const report = (event) => {
+    const failed = (e) => logError('usage log failed:', e?.message || e);
+    try { book.add(event).catch(failed); } catch (e) { failed(e); }
+  };
 
   // ---------- accounts + prepared rooms (persisted with accountsFile) ----------
   const accounts = new Map(); // key -> record
@@ -200,6 +243,7 @@ export function createRoomServer({
     let timer = 0;
     const hub = new RoomHub(code, {
         now,
+        usage: report,
         // only a prepared room is kept (in the accounts file); a normal room stays memory only
         save: (snap) => {
           if (snap?.prepared) preparedStates.set(code, snap);
@@ -273,7 +317,7 @@ export function createRoomServer({
     if (dirty.size || legacy) scheduleWrite();
   }
 
-  /** req: { method, path, origin, ip, body } -> { status, headers, body } */
+  /** req: { method, path, query, origin, ip, auth, body } -> { status, headers, body } */
   function http(req) {
     const origin = req.origin || '';
     if (!originAllowed(origin, allowed)) return json(403, { error: 'origin', message: 'Dit adres mag deze server niet gebruiken.' }, null);
@@ -287,10 +331,14 @@ export function createRoomServer({
       // a save learns the address it came from (the per-address growth limit of the quota)
       const ip = req.ip || '?';
       const boxWithIp = (key) => { const box = boxFor(key); return { call: (op, args) => box.call(op, op === 'save' ? { ...args, ip } : args) }; };
-      return handleAccount(req, { boxFor: boxWithIp, limiters, log }).then((out) => json(out.status, out.body, origin));
+      return handleAccount(req, { boxFor: boxWithIp, limiters, log, usage: report }).then((out) => json(out.status, out.body, origin));
     }
     const r = route(req.method, req.path);
     if (r.kind === 'health') return json(200, { ...health(), rooms: rooms.size }, origin);
+    if (r.kind === 'usage') {
+      return handleUsage(req, { book, keyHash: usageKeyHash, limiters: usageLimits })
+        .then((out) => (out.status === 204 ? { status: 204, headers: corsHeaders(origin), body: null } : json(out.status, out.body, origin)));
+    }
     if (r.kind === 'badcode') return json(404, { exists: false, error: 'notfound' }, origin);
     if (r.kind === 'info') {
       const hub = rooms.get(r.code);
@@ -378,7 +426,8 @@ export function createRoomServer({
     upgrade,
     sweep,
     /** Write what changed now, synchronously (Node: before the process stops). */
-    flush: writeNow,
+    flush: () => { writeNow(); usageData.flush(); },
+    usage: book,
     /** Tests: let a background write that is due run now; resolves when nothing is being written. */
     async settle() {
       for (let i = 0; i < 1000 && (writeTimer || busy); i++) {

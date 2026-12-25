@@ -12,23 +12,30 @@
     "directory": "app",
     "binding": "ASSETS",
     // the server's own paths always go to the Worker, never to a static file
-    "run_worker_first": ["/health", "/rooms", "/rooms/*", "/account", "/account/*"]
+    "run_worker_first": ["/health", "/rooms", "/rooms/*", "/account", "/account/*", "/usage"]
   },
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       // one object per user account (server/accounts.mjs), addressed by the username
-      { "name": "ACCOUNTS", "class_name": "Account" }
+      { "name": "ACCOUNTS", "class_name": "Account" },
+      // the usage log (server/usage.mjs): one object
+      { "name": "USAGE", "class_name": "Usage" }
     ]
   },
   // SQLite-backed Durable Objects: the only kind on the Workers Free plan. A migration that has
   // been deployed never changes: a new class gets a new tag after the last one.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
-    { "tag": "v2", "new_sqlite_classes": ["Account"] }
+    { "tag": "v2", "new_sqlite_classes": ["Account"] },
+    { "tag": "v3", "new_sqlite_classes": ["Usage"] }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://jaccotlam.github.io,https://time-tunes.jaccotlam.workers.dev,http://localhost:*,http://127.0.0.1:*"
+    "ALLOWED_ORIGINS": "https://jaccotlam.github.io,https://time-tunes.jaccotlam.workers.dev,http://localhost:*,http://127.0.0.1:*",
+    // Who may read the usage log (#/beheer): the SHA-256 (64 hex characters) of your key, never
+    // the key itself. Empty = nobody. See README.md, "Gebruikslog". To use a Cloudflare secret
+    // of this name instead, REMOVE this line: a variable and a secret can not share a name.
+    "USAGE_KEY_HASH": "d57c2aa4da6d2781f866fa6049c0bee19b7fd7ccdee3a48c33c900b31def81c8"
   },
   "observability": { "enabled": true }
 }

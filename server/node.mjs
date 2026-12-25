@@ -10,6 +10,9 @@
 //   ACCOUNTS_FILE    JSON file that keeps the accounts and their prepared rooms across a restart
 //                    (written atomically; holds password hashes: keep it private). Empty (default):
 //                    accounts and prepared rooms live in memory only and a restart loses them.
+//   USAGE_KEY_HASH   SHA-256 (hex) of the key that may read the usage log (GET /usage); empty
+//                    (default): nobody
+//   USAGE_FILE       JSON file that keeps the usage log across a restart (empty: memory only)
 //   TRUST_PROXY      how many proxies YOU control sit in front of this server (default 0). The
 //                    per-IP limits (rooms, sockets, sign-ups, failed logins) count per client
 //                    address: with 0 that is the socket's own address and X-Forwarded-For is
@@ -39,9 +42,10 @@ export function clientAddress({ forwardedFor = '', remote = '', trustProxy = 0 }
 export function startNodeServer({
   port = Number(process.env.PORT) || 8787, host = process.env.HOST || '0.0.0.0', origins = process.env.ALLOWED_ORIGINS || DEFAULT_ORIGINS, quiet = false,
   accountsFile = process.env.ACCOUNTS_FILE || '', iterations, now, trustProxy = process.env.TRUST_PROXY || 0, limits,
+  usageFile = process.env.USAGE_FILE || '', usageKeyHash = process.env.USAGE_KEY_HASH || '',
 } = {}) {
   const log = quiet ? () => {} : (...a) => console.log(new Date().toISOString(), ...a);
-  const core = createRoomServer({ origins, log, accountsFile, ...(iterations ? { iterations } : {}), ...(now ? { now } : {}), ...(limits ? { limits } : {}) });
+  const core = createRoomServer({ origins, log, accountsFile, usageFile, usageKeyHash, ...(iterations ? { iterations } : {}), ...(now ? { now } : {}), ...(limits ? { limits } : {}) });
   const allowed = parseOrigins(origins);
   const clientIp = (req) => clientAddress({ forwardedFor: req.headers['x-forwarded-for'], remote: req.socket.remoteAddress, trustProxy });
 
@@ -70,7 +74,7 @@ export function startNodeServer({
         res.writeHead(out.status, out.headers);
         res.end(out.body == null || req.method === 'HEAD' ? undefined : JSON.stringify(out.body));
       };
-      const out = core.http({ method: req.method, path: url.pathname, origin: req.headers.origin || '', ip: clientIp(req), auth: req.headers.authorization || '', body: Buffer.concat(chunks).toString('utf8') });
+      const out = core.http({ method: req.method, path: url.pathname, query: url.search, origin: req.headers.origin || '', ip: clientIp(req), auth: req.headers.authorization || '', body: Buffer.concat(chunks).toString('utf8') });
       // an /account route answers later (password hashing); the room routes at once
       if (typeof out?.then === 'function') out.then(send, () => { if (!res.headersSent) res.writeHead(500).end(); });
       else send(out);

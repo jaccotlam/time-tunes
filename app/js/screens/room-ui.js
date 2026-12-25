@@ -117,7 +117,7 @@ export function choiceToAnswer(view, choice) {
   return choice.slot == null ? null : { slot: choice.slot };
 }
 
-const sameAnswer = (a, b) => !!a && !!b && JSON.stringify(normalizeForCompare(a)) === JSON.stringify(normalizeForCompare(b));
+export const sameAnswer = (a, b) => !!a && !!b && JSON.stringify(normalizeForCompare(a)) === JSON.stringify(normalizeForCompare(b));
 const normalizeForCompare = (a) => (a.pass ? { pass: true } : a.slot != null ? { slot: a.slot } : { index: a.index, guess: a.guess != null ? Number(a.guess) : undefined, text: a.text || undefined });
 
 /** Short text for a sent answer. */
@@ -345,6 +345,13 @@ export function myResultHtml(view) {
   return `<div class="result room-result ${cls}" data-testid="my-result" data-correct="${r.none || r.pass ? 'none' : r.correct}">
     ${icon ? `<span class="result-icon">${icon}</span>` : ''}<span class="result-text">${esc(text)}</span>
   </div>${explain ? `<p class="result-explain" data-testid="my-result-explain">${explain}</p>` : ''}`;
+}
+
+/** Tijdlijn: where the card of a right answer now sits in the own timeline, or null. */
+export function newCardIndex(view) {
+  const song = view.game.reveal?.song;
+  if (!song || !view.game.reveal.mine?.correct) return null;
+  return view.game.mine.timeline.findIndex((c) => c.year === song.year && c.title === song.title && c.artist === song.artist);
 }
 
 /** The revealed song (same answer card as elsewhere in the app). */
