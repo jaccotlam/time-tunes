@@ -123,13 +123,13 @@ export const namesText = (names) => (names.length < 2 ? names.join('') : `${name
 export function discoLobbyHtml(settings, { have = 0, mix = false, autoPlay = true } = {}) {
   const missing = Math.max(0, DISCO_MIN_SONGS - have);
   return `<div class="room-sub room-disco-settings" data-testid="room-disco-settings">
-    <p class="disco-explain" data-testid="room-disco-explain">Een discobal kiest per nummer de vraag. Goed? Dan stempel je zelf een vakje van die kleur af op je 5×5-kaart.</p>
-    ${catPickerHtml(settings.cats)}
-    <p class="room-label">Eerste bingo bij</p>
+    <p class="disco-explain" data-hl="spel categorieen" data-testid="room-disco-explain">Een discobal kiest per nummer de vraag. Goed? Dan stempel je zelf een vakje van die kleur af op je 5×5-kaart.</p>
+    <div data-hl="categorieen">${catPickerHtml(settings.cats)}</div>
+    <div data-hl="win"><p class="room-label">Eerste bingo bij</p>
     <div class="seg room-seg" role="radiogroup" aria-label="Eerste bingo bij">${Object.keys(WIN_LABELS).map((w) => `<label class="seg-opt"><input type="radio" name="win" value="${w}" ${settings.win === w ? 'checked' : ''} data-testid="room-disco-win-${w}"><span>${esc(WIN_LABELS[w])}</span></label>`).join('')}</div>
-    <p class="muted small">Een lijn is een rij, kolom of diagonaal; de ster in het midden telt mee. Bij een bingo stopt het spel; jij kiest dan: doorgaan voor 2 lijnen of een volle kaart, of stoppen.</p>
-    <label class="check-row room-disco-auto"><input type="checkbox" name="autoReveal" ${settings.autoReveal !== false ? 'checked' : ''} data-testid="room-disco-auto"><span>Automatisch naar het resultaat als iedereen geantwoord heeft <small class="muted">(na 4 seconden)</small></span></label>
-    ${autoPlay ? autoPlayHtml(settings, { testid: 'room-disco-autoplay' }) : ''}
+    <p class="muted small">Een lijn is een rij, kolom of diagonaal; de ster in het midden telt mee. Bij een bingo stopt het spel; jij kiest dan: doorgaan voor 2 lijnen of een volle kaart, of stoppen.</p></div>
+    <div data-hl="auto"><label class="check-row room-disco-auto"><input type="checkbox" name="autoReveal" ${settings.autoReveal !== false ? 'checked' : ''} data-testid="room-disco-auto"><span>Automatisch naar het resultaat als iedereen geantwoord heeft <small class="muted">(na 4 seconden)</small></span></label>
+    ${autoPlay ? autoPlayHtml(settings, { testid: 'room-disco-autoplay' }) : ''}</div>
     ${!mix && missing ? `<p class="warn small" data-testid="room-disco-need" data-missing="${missing}">Voor Discobingo zijn minstens ${DISCO_MIN_SONGS} nummers nodig: nog ${missing} (${have} van ${DISCO_MIN_SONGS}). Kies een grotere playlist of de Mix van de groep.</p>` : ''}
   </div>`;
 }

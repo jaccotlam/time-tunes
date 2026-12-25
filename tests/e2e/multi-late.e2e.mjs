@@ -12,7 +12,7 @@
 // Seed 7 and a fixed playlist. Screenshots: $E2E_OUT/late-*.png.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { LINES } from '../../app/js/multi/disco.js';
 
@@ -59,10 +59,10 @@ async function newHost(browser, rs, server, { plays = false } = {}) {
   }, TRACKS);
   await h.page.goto(`${server.url}#/spelleider`);
   h.code = await createRoom(h.page, { hostPlays: plays, name: plays ? 'Sanne' : '' });
-  const auto = tid(h.page, 'room-disco-auto');
-  await auto.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-  await auto.uncheck();
+  await lobbyPanel(h.page, 'auto');
+  await tid(h.page, 'room-disco-auto').uncheck();
   await h.page.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoReveal === false);
+  await closeLobbyPanel(h.page);
   return h;
 }
 

@@ -19,6 +19,7 @@ import { spotifyListProvider } from '../multi/mix-spotify.js';
 import {
   mixBlockHtml, mixServerOnlyHtml, mixKey, onMixChange, mixShortage, bindMixPanel,
 } from './room-mix.js';
+import { lobbyBodyHtml, dotHtml, inviteHtml, chipsHtml, rowsHtml, createLobbyPanels } from './host-lobby.js';
 import { icons, esc, toast, vibrate, store } from '../ui.js';
 import { playerViewHtml, mountPlayerView } from './playerview.js';
 import {
@@ -82,6 +83,8 @@ function dropParked() {
 /** Tests / diagnostics: is a room session parked while the hub chooses music? */
 export const parkedCode = () => parked?.session?.code || null;
 const HOST_NAME_KEY = 'timetunesr.multiName.v1';
+/** "Ik speel mee": the last choice (on for somebody who never chose). */
+const HOST_PLAYS_KEY = 'timetunesr.multiHostPlays.v1';
 const SETTINGS_KEY = 'timetunesr.multiSettings.v1';
 /** Set once the lobby has switched to Discobingo for this phone (version 2 default, one time). */
 const DISCO_DEFAULT_KEY = 'timetunesr.multiDiscoDefault.v1';
@@ -165,6 +168,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   let loadedFor = null; // "round:cardId" loaded in the hidden player
   let startedHere = false; // a round started by a tap on this page may autoplay
   let sheetOpen = false;
+  const lobby = createLobbyPanels(root); // the lobby's panels (host-lobby.js)
   let ms = null; // this phone's own "Doe mijn favorieten erbij" (room server only)
   let msFor = '';
   let avatarOpen = false; // the spelleider who plays along picks an avatar (lobby)
@@ -256,7 +260,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     let body = {
       setup: '<div data-region="main"></div>',
       connecting: '<div data-region="main"></div>',
-      lobby: `<div data-region="status"></div><div data-region="prep"></div><div data-region="join"></div><div data-region="players"></div><div data-region="main"></div><div data-region="mix"></div>`,
+      lobby: lobbyBodyHtml(),
       answering: `<div data-region="status"></div><div data-region="quiz"></div>
         <div class="place-player" data-region="pv">${playerViewHtml({ compact: true })}</div>
         <div data-region="players"></div><div data-region="own"></div><div data-region="mix"></div>`,
@@ -290,7 +294,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     root.innerHTML = `<section class="screen screen-room screen-room-host view-${vn}${quiz ? ' is-quiz' : ''}${disco ? ' is-disco' : ''}" data-testid="screen-room-host" data-view="${vn}" data-code="${esc(code)}">
       <header class="topbar">
         ${inRound ? qr : home}
-        <h1 class="topbar-title">${r || vn === 'connecting' ? `Kamer <span class="room-code-inline" data-testid="room-code">${esc(code)}</span>` : 'Maak een kamer'}</h1>
+        <h1 class="topbar-title">${r || vn === 'connecting' ? `Kamer <span class="room-code-inline" data-testid="room-code">${esc(code)}</span>` : 'Maak een kamer'}${vn === 'lobby' ? '<span class="hl-dot" data-region="dot"></span>' : ''}</h1>
         ${menu}
       </header>
       ${body}${dockHtml}
@@ -417,8 +421,15 @@ export function render(root, { deck: firstDeck, navigate }) {
     const sv = spectator();
     const m = session.meta;
     const serverKey = viaServer ? JSON.stringify([m?.leader, m?.leaderName, m?.owner, diagVisible(session.diag, session.status) ? diagKey(session.diag) : '']) : '';
-    region('status', JSON.stringify([session.status, r.code, r.phase, r.game?.round, r.game?.kind, r.settings.autoPlay, canAutoPlay(), leads(), serverKey]), () => statusHtml(sv));
+    // the lobby keeps the status line away while all is well: a dot beside the code says it
+    const offline = sv.players.filter((p) => !p.online).length;
+    if (vn === 'lobby') region('dot', `${session.status}|${offline}`, () => dotHtml(session.status, offline));
+    region('status', JSON.stringify([session.status, r.code, r.phase, r.game?.round, r.game?.kind, r.settings.autoPlay, canAutoPlay(), leads(), serverKey]), () => (vn === 'lobby'
+      ? `${session.status === 'online' ? '' : `<div class="room-bar">${connBadge(session.status)}</div>`}${serverStatusHtml()}` : statusHtml(sv)));
     region('join', JSON.stringify([r.code, m?.screens || 0]), () => joinBoxHtml(r.code) + screenBoxHtml(r.code));
+    region('strip', JSON.stringify([r.code, m?.screens || 0]), () => inviteHtml(r.code, roomLink(r.code), m?.screens || 0));
+    region('chips', JSON.stringify([sv.players, removal?.id]), () => chipsHtml(sv.players, { leaving: removal?.id }));
+    region('prepnote', m?.roomName || '', () => (m?.roomName ? '<p class="muted small center">Een klaargezette kamer blijft met dezelfde code in Mijn kamers staan. <b>Leegmaken</b> (menu rechtsboven) haalt iedereen eruit.</p>' : ''));
     region('prep', JSON.stringify([m?.roomName || '', accountName()]), () => hostLobbyAccountHtml({ roomName: m?.roomName || '' }));
     region('players', JSON.stringify([sv.players, r.phase, avatarOpen, canPickAvatar(), session.hostView?.()?.you?.avatar, removal?.id, leads()]), () => playersBlock(sv));
     region('sheet', JSON.stringify([sheetOpen, r.code, m?.screens || 0]), () => (sheetOpen ? sheetHtml(r.code) : ''));
@@ -437,7 +448,10 @@ export function render(root, { deck: firstDeck, navigate }) {
     });
     if (vn === 'lobby') {
       const dk = deckKey();
-      region('main', JSON.stringify([r.settings, shownCats(), r.players.length, mixMeta, leads(), dk]), lobbyHtml);
+      region('main', JSON.stringify([r.settings, shownCats(), dk]), lobbyHtml);
+      region('music', JSON.stringify([r.settings, r.players.length, mixMeta, dk, m?.spotifyLinks]), musicHtml);
+      const rows = [{ ...r.settings, cats: shownCats() }, { music: musicRow(), warn: rowWarnings() }];
+      region('rows', JSON.stringify(rows), () => rowsHtml(...rows));
       dock([r.players.length, r.settings, shownCats(), mixMeta, dk], () => lobbyCta());
     } else if (vn === 'answering' && kind === 'disco') {
       region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
@@ -486,6 +500,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     // the rows that judge (and everything that shifts under them) settle after a change
     if (vn === 'revealed') rowsGuard.apply(regions.main, '[data-action="disco-judge"], [data-action="override"]');
     drawOverlays(sv, vn);
+    lobby.apply(); // after the overlays: they set `inert` too
   }
 
   /** What the tap guards, the pending removal and the overlays follow, before anything is drawn. */
@@ -817,18 +832,16 @@ export function render(root, { deck: firstDeck, navigate }) {
 
   function setupHtml() {
     const last = store.get(HOST_NAME_KEY, '') || '';
+    const plays = store.get(HOST_PLAYS_KEY, true) !== false;
     const err = viaServer && session.error ? `<p class="warn" data-testid="host-error" data-code="${esc(session.error.code)}">${esc(session.error.message || 'Dat lukte niet.')}</p>` : '';
     return `<form class="setup host-setup" data-testid="host-setup-form" autocomplete="off">${err}
-      <p class="lead">Iedereen speelt op zijn eigen telefoon. Dit toestel is de spelleider: het speelt de muziek (zet het op een speaker) en houdt de stand bij.</p>
+      <p class="lead">Dit toestel speelt de muziek; iedereen doet mee op de eigen telefoon.</p>
       ${hostSetupAccountHtml()}
-      <fieldset>
-        <legend>Speel je zelf mee?</legend>
-        <label class="check-row"><input type="checkbox" name="plays" data-testid="host-plays"><span>Ja, ik speel mee op dit toestel</span></label>
+      <div class="host-plays-box">
+        <label class="check-row"><input type="checkbox" name="plays" data-testid="host-plays" ${plays ? 'checked' : ''}><span>Ik speel mee</span></label>
         <input type="text" name="name" maxlength="24" placeholder="Jouw naam" value="${esc(last)}" data-testid="host-name" aria-label="Jouw naam" class="host-name">
-        <p class="muted small">Je ziet dan je eigen kaart of tijdlijn onder de knoppen van de spelleider.</p>
-      </fieldset>
+      </div>
       <button class="btn btn-primary btn-xl" type="submit" data-testid="host-create">${icons.plus}<span>Maak de kamer</span></button>
-      <p class="muted small center">De telefoons verbinden via internet. Iedereen heeft dus verbinding nodig, maar niet hetzelfde wifi.</p>
       ${viaServer ? '' : '<p class="muted small center p2p-note" data-testid="multi-p2p-note">Er is geen server ingesteld: de telefoons verbinden dan rechtstreeks met elkaar. Op sommige netwerken lukt dat niet.</p>'}
     </form>`;
   }
@@ -860,9 +873,11 @@ export function render(root, { deck: firstDeck, navigate }) {
     const opt = (val, title, sub) => `<label class="size-opt">
       <input type="radio" name="game" value="${val}" ${s.game === val ? 'checked' : ''} data-testid="room-game-${val}">
       <span class="size-box"><b>${title}</b><small>${sub}</small></span></label>`;
+    // data-hl: the panel (host-lobby.js) a part belongs to
     return `<form class="setup room-settings" data-testid="room-settings" autocomplete="off">
       <fieldset>
         <legend>Welk spel?</legend>
+        <div data-hl="spel">
         <div class="size-pick">
           <label class="size-opt room-disco-opt"><input type="radio" name="game" value="disco" ${s.game === 'disco' ? 'checked' : ''} ${viaServer ? '' : 'disabled'} data-testid="room-game-disco">
             <span class="size-box"><b>Discobingo</b><small>de discobal kiest de vraag, jij kiest je vakje op een 5×5-kaart</small></span></label>
@@ -872,15 +887,15 @@ export function render(root, { deck: firstDeck, navigate }) {
             <span class="size-box"><b>Quiz</b><small>vier antwoorden per nummer, snelheid telt</small></span></label>
         </div>
         ${!viaServer ? '<p class="muted small" data-testid="room-quiz-server-only"><span data-testid="room-disco-server-only">Discobingo</span> en de quiz werken alleen via de kamerserver (die beoordeelt de antwoorden en houdt de klok bij), niet bij rechtstreeks verbinden.</p>' : ''}
-        ${s.game === 'disco' ? discoLobbyHtml(s, { have: cards.length, mix: viaServer && s.music === 'mix', autoPlay: canAutoPlay() }) : s.game === 'quiz' ? quizSettingsHtml(s) : s.game === 'bingo' ? `<div class="size-pick room-sub">
+        </div>
+        ${s.game === 'disco' ? discoLobbyHtml(s, { have: cards.length, mix: viaServer && s.music === 'mix', autoPlay: canAutoPlay() }) : s.game === 'quiz' ? `<div data-hl="vragen">${quizSettingsHtml(s)}</div>` : s.game === 'bingo' ? `<div data-hl="kaart"><div class="size-pick room-sub">
           ${[[3, '3×3', 'snel potje'], [4, '4×4', 'standaard']].map(([n, t, sub]) => `<label class="size-opt"><input type="radio" name="size" value="${n}" ${s.size === n ? 'checked' : ''} data-testid="room-size-${n}"><span class="size-box"><b>${t}</b><small>${sub}</small></span></label>`).join('')}
-        </div>` : `<div class="stepper room-sub">
+        </div></div>` : `<div data-hl="doel"><div class="stepper room-sub">
           <button class="icon-btn" type="button" data-action="goal-minus" aria-label="Minder kaarten" data-testid="room-goal-minus">${icons.minus}</button>
           <output data-testid="room-goal-value"><b>${s.goal}</b> kaarten</output>
           <button class="icon-btn" type="button" data-action="goal-plus" aria-label="Meer kaarten" data-testid="room-goal-plus">${icons.plus}</button>
-        </div><p class="muted small">Doel (standaard ${DEFAULT_GOAL}); de startkaart telt mee.</p>`}
+        </div><p class="muted small">Doel (standaard ${DEFAULT_GOAL}); de startkaart telt mee.</p></div>`}
       </fieldset>
-      ${viaServer ? musicHtml() : ''}
     </form>`;
   }
 
@@ -900,6 +915,8 @@ export function render(root, { deck: firstDeck, navigate }) {
 
   /** Via the server: the music of the game, the leader's own deck or the "Mix van de groep". */
   function musicHtml() {
+    // without a server there is only the own music; the mix says so below it
+    if (!viaServer) return `<p class="hl-music-line">${esc(deck.name || 'TimeTunesr-deck')} · ${cards.length} nummers</p>`;
     const r = session.room;
     const s = r.settings;
     const mix = session.meta?.mix;
@@ -910,7 +927,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     const lists = !!ms?.listsOffered?.(); // "Kies een playlist" (only with a list provider, mix-lists.js)
     const extra = src === 'preview' && (mix?.total || 0) > (mix?.preview || 0)
       ? ` ${(mix.total - mix.preview)} zonder Apple Music-fragment tellen niet mee bij fragmenten van 30 seconden.` : '';
-    return `<fieldset class="room-music" data-testid="room-music">
+    return `<div class="setup room-settings"><fieldset class="room-music" data-testid="room-music">
         <legend>Welke muziek?</legend>
         <div class="size-pick">
           <label class="size-opt"><input type="radio" name="music" value="deck" ${!isMix ? 'checked' : ''} data-testid="room-music-deck">
@@ -922,31 +939,51 @@ export function render(root, { deck: firstDeck, navigate }) {
         ${!isMix ? heldNoteHtml(deck) : ''}
         ${can ? (isMix ? `<p class="muted small" data-testid="room-mix-ok">Genoeg nummers: de server stelt de lijst eerlijk samen uit ${lists ? 'ieders playlists en favorieten' : 'ieders favorieten'} (dubbele één keer, zekere jaartallen eerst).${esc(extra)}</p>` : '')
     : `<p class="${isMix ? 'warn' : 'muted'} small mix-need" data-testid="room-mix-need" data-missing="${short.missing}">${isMix ? 'Te weinig nummers in de mix. ' : ''}Voor ${esc(gameName(s.game))}${s.game === 'bingo' ? ` ${s.size}×${s.size}` : s.game === 'quiz' ? ` (${s.questions} vragen)` : s.game === 'disco' ? '' : ` (doel ${s.goal})`} zijn er minstens ${short.need} nodig: nog ${short.missing}. ${(session.meta?.spotifyLinks?.length || 0) >= 2 ? 'Laat iedereen <b>koppelen via zijn link</b> en playlists of favorieten kiezen.' : lists ? 'Laat iedereen op de eigen telefoon <b>kiezen uit de eigen playlists</b> of zijn Spotify-favorieten delen.' : 'Laat spelers op hun eigen telefoon <b>Doe mijn favorieten erbij</b> kiezen.'}${esc(extra)}</p>`}
-      </fieldset>`;
+      </fieldset></div>`;
+  }
+
+  /** Songs the chosen game still needs: 0 = enough. */
+  function songsMissing() {
+    const r = session.room;
+    const n = r.players.length;
+    const g = r.settings.game;
+    if (viaServer && r.settings.music === 'mix') return mixShortage(session.meta?.mix, r.settings, n, playSource()).missing;
+    const need = g === 'quiz' ? QUIZ_MIN_SONGS : g === 'disco' ? Math.max(DISCO_MIN_SONGS, n + 2) : n + 2;
+    return Math.max(0, need - cards.length);
+  }
+
+  /** The Muziek row: what plays, and in a few words what needs attention. */
+  function musicRow() {
+    const isMix = viaServer && session.room.settings.music === 'mix';
+    const missing = songsMissing();
+    const have = isMix ? mixShortage(session.meta?.mix, session.room.settings, session.room.players.length, playSource()).have : cards.length;
+    const l = ms?.lists?.state;
+    const step = ms?.linkState?.()?.step;
+    let warn = missing ? `Te weinig nummers: nog ${missing}` : '';
+    if (ms?.state.error || l?.phase === 'error') warn = 'Delen mislukt: tik voor uitleg';
+    else if (step === 'refused') warn = 'Spotify-link geweigerd: tik';
+    else if (['connecting', 'fetching', 'matching'].includes(ms?.state.phase) || ['reading', 'checking'].includes(l?.phase)) warn = [warn, 'jouw nummers worden gedeeld…'].filter(Boolean).join(' · ');
+    return { text: `${isMix ? 'Mix van de groep' : deck.name || 'TimeTunesr-deck'} · ${have}`, warn };
+  }
+
+  function rowWarnings() {
+    const s = session.room.settings;
+    const years = s.game === 'quiz' && s.qtype !== 'year' && (!quizTypes.artist || !quizTypes.title);
+    return years ? { vragen: 'deels jaarvragen' } : {};
   }
 
   function lobbyCta() {
     const r = session.room;
     const n = r.players.length;
-    const isMix = viaServer && r.settings.music === 'mix';
-    const serverOnly = r.settings.game === 'quiz' || r.settings.game === 'disco';
-    const ok = n >= 1 && (serverOnly && !viaServer ? false
-      : isMix ? mixShortage(session.meta?.mix, r.settings, n, playSource()).missing === 0
-        : r.settings.game === 'quiz' ? cards.length >= QUIZ_MIN_SONGS
-          : r.settings.game === 'disco' ? cards.length >= Math.max(DISCO_MIN_SONGS, n + 2) : cards.length >= n + 2);
+    const serverOnly = !viaServer && (r.settings.game === 'quiz' || r.settings.game === 'disco');
+    const missing = songsMissing();
+    const ok = n >= 1 && !serverOnly && !missing;
+    const why = serverOnly ? `${gameName(r.settings.game)} werkt alleen via de kamerserver.`
+      : missing ? `Nog ${missing} ${missing === 1 ? 'nummer' : 'nummers'} nodig: tik op Muziek.` : '';
     return `<div class="sticky-cta">
-      ${startSummaryHtml(r.settings, isMix)}
-      <button class="btn btn-primary btn-xl" type="button" data-action="start" data-testid="room-start" ${ok ? '' : 'disabled'}>${icons.play}<span>${n ? `Start ${esc(gameName(r.settings.game))} (${n} ${n === 1 ? 'speler' : 'spelers'})` : 'Wacht op spelers'}</span></button>
+      ${why ? `<p class="host-why" data-testid="room-start-why">${esc(why)}</p>` : ''}
+      <button class="btn btn-primary btn-xl" type="button" data-action="start" data-testid="room-start" ${ok ? '' : 'disabled'}>${icons.play}<span>${n ? `Start ${esc(gameName(r.settings.game))}` : 'Wacht op spelers'}</span></button>
     </div>`;
-  }
-
-  /** What the start button starts: "Discobingo · 5 categorieën · Feestmix"; a tap shows the choice. */
-  function startSummaryHtml(s, isMix) {
-    const what = s.game === 'disco' ? `${shownCats().length} categorieën`
-      : s.game === 'quiz' ? `${isMix ? s.questions : Math.min(s.questions, cards.length)} vragen`
-        : s.game === 'bingo' ? `${s.size}×${s.size}` : `doel ${s.goal} kaarten`;
-    const parts = [gameName(s.game), what, isMix ? 'Mix van de groep' : deck.name || 'TimeTunesr-deck'];
-    return `<button type="button" class="host-summary" data-action="to-games" data-testid="host-start-summary" aria-label="${esc(parts.join(', '))}. Ander spel kiezen">${esc(parts.join(' · '))}</button>`;
   }
 
   /** "Nog bezig: Bram, Cas" or "Iedereen is klaar". */
@@ -1190,6 +1227,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   }
 
   function onClick(e) {
+    if (lobby.onClick(e)) return;
     const pick = e.target.closest('[data-action="quiz-pick"]');
     if (pick && root.contains(pick)) {
       const g = session.room?.game;
@@ -1226,9 +1264,6 @@ export function render(root, { deck: firstDeck, navigate }) {
       case 'lock': lockScreen(); break;
       case 'stop': closeMenu(); stopGame(); break;
       case 'undo': takeBack(a.dataset.offer); break;
-      case 'to-games':
-        root.querySelector('[data-testid="room-settings"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        break;
       case 'avatar-open': avatarOpen = true; draw(); break;
       case 'avatar-close': avatarOpen = false; draw(); break;
       case 'avatar-pick':
@@ -1351,6 +1386,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     const nm = f.name.value.trim();
     if (plays && !nm) { toast('Vul je naam in, of speel niet mee.', { kind: 'warn' }); f.name.focus(); return; }
     if (nm) store.set(HOST_NAME_KEY, nm);
+    store.set(HOST_PLAYS_KEY, plays);
     // via the server: the first room with this version starts on Discobingo, once (also for
     // somebody who hosted Bingo before); after that the stored choice wins as usual
     if (viaServer && !store.get(DISCO_DEFAULT_KEY, false)) {
@@ -1375,6 +1411,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       }
       return;
     }
+    if (!avatarOpen && lobby.onKey(e)) return;
     if (e.key === 'Escape' && sheetOpen) { sheetOpen = false; draw(); }
     if (e.key === 'Escape' && avatarOpen) { avatarOpen = false; draw(); }
     if (inDisco()) dctl.onKeyDown(e); else ctl.onKeyDown(e);
@@ -1386,7 +1423,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   const onInput = (e) => (inDisco() ? dctl.onInput(e) : ctl.onInput(e));
   root.addEventListener('input', onInput);
   root.addEventListener('keydown', onKey);
-  const onBodyKey = (e) => { if ((menuOpen || locked) && !root.contains(e.target)) onKey(e); };
+  const onBodyKey = (e) => { if ((menuOpen || locked || lobby.current) && !root.contains(e.target)) onKey(e); };
   document.addEventListener('keydown', onBodyKey);
   // back on this tab: a finger on its way may still land
   const onVisible = () => {
@@ -1462,6 +1499,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     hostFloats.destroy();
     document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host');
     swipe.destroy();
+    lobby.destroy();
     stage?.destroy();
     if (unmountPv) unmountPv();
     music?.destroy(); // the user's Spotify volume back, the fragment at full volume

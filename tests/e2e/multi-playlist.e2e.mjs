@@ -2,7 +2,7 @@
 // a room only ever plays songs from that playlist.
 import { startServer, launch, assert } from './helpers.mjs';
 import { TRACKS } from './playlist-fixture.mjs';
-import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom } from './multi-helpers.mjs';
+import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 
 export default async function run() {
   const signal = await startSignal();
@@ -19,8 +19,11 @@ export default async function run() {
     const a = await phone(browser, signal);
     await joinRoom(a.page, server.url, code, 'Anouk', { via: 'code' });
     await waitForPlayers(host.page, 1);
+    await lobbyPanel(host.page, 'spel');
     await host.page.getByTestId('room-game-bingo').click();
+    await lobbyPanel(host.page, 'kaart');
     await host.page.getByTestId('room-size-3').click();
+    await closeLobbyPanel(host.page);
     await host.page.getByTestId('room-start').click();
     await host.page.locator('[data-testid="screen-room-host"][data-view="answering"]').waitFor();
     const room = await hostRoom(host.page);

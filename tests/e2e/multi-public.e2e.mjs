@@ -2,7 +2,7 @@
 // host + 1 player, one Bingo round. Not part of `npm run test:e2e` because it depends on an
 // outside service without guarantees; run it with `npm run test:e2e:public`.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { phone, createRoom, joinRoom, waitForPlayers, reveal, closeRoom } from './multi-helpers.mjs';
+import { phone, createRoom, joinRoom, waitForPlayers, reveal, closeRoom, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 
 export default async function run() {
   const server = await startServer();
@@ -21,7 +21,9 @@ export default async function run() {
     await joinRoom(P, server.url, code, 'Sam');
     await waitForPlayers(H, 1);
     assert(true, `player connected over WebRTC in ${Date.now() - t1} ms`);
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check();
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     await P.locator('[data-testid="play-panel"]').waitFor({ timeout: 20000 });
     await P.getByTestId('answer-pass').click();

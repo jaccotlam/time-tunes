@@ -1,0 +1,147 @@
+/* The spelleider's lobby on one screen (host-lobby.js) and the "make a room" form. */
+
+/* ---------- the screen: top bar, a middle that may scroll, the dock ---------- */
+body.tt-host .screen-room-host.view-lobby { height: calc(100vh - var(--safe-t) - 10px); height: calc(100dvh - var(--safe-t) - 10px); min-height: 0; gap: 8px; }
+.view-lobby .hl-mid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; margin: 0 -4px; padding: 2px 4px; }
+.hl-mid > *, .hl-col > * { flex: none; }
+.hl-cols, .hl-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.screen-room-host.view-lobby [data-region="cta"] { flex: none; margin-top: 0; padding-top: 4px; padding-bottom: calc(var(--safe-b) + 10px); }
+.host-why { margin: 0 0 6px; text-align: center; font-size: .88rem; font-weight: 700; line-height: 1.3; color: var(--mustard); }
+
+/* the connection dot in the top bar: the words only for screen readers */
+.topbar-title .hl-dot { display: inline-block; vertical-align: middle; margin-left: 8px; }
+.hl-dot .conn { padding: 0; border: 0; background: none; gap: 0; }
+.hl-dot .conn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- invite ---------- */
+.hl-invite, .hl-players, .hl-row { font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.hl-invite {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 8px 8px 14px;
+  border-radius: 18px; background: var(--surface); border: 2px solid rgba(185, 140, 255, .55);
+}
+.hl-invite-text { flex: 1; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.hl-invite-text small { color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-size: .72rem; }
+.hl-invite-text b { font-family: var(--font-display); font-weight: 900; font-size: 2.2rem; font-size: clamp(1.7rem, 21cqi, 2.8rem); letter-spacing: .12em; line-height: 1.1; color: var(--mustard); white-space: nowrap; }
+.hl-invite-text > span { font-size: .8rem; line-height: 1.25; color: var(--muted); }
+.hl-invite-tv { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--good) !important; }
+.hl-invite-tv i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
+.hl-invite-qr { flex: none; width: 92px; height: 92px; padding: 4px; border-radius: 10px; background: #fff; }
+.hl-invite-qr .qr { width: 100%; height: 100%; }
+
+/* ---------- players ---------- */
+.hl-players { display: flex; flex-direction: column; gap: 6px; width: 100%; min-height: 52px; padding: 8px 12px; border-radius: 18px; background: rgba(0, 0, 0, .2); border: 1px solid var(--line); }
+.hl-players-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); }
+.hl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hl-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px 2px 3px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-weight: 700; font-size: .92rem; }
+.hl-chip > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
+.hl-chip .hl-av { width: 28px; height: 28px; font-size: 1rem; }
+.hl-chip.is-offline { opacity: .6; border-color: var(--bad); border-style: dashed; }
+.hl-chip.is-leaving { opacity: .4; }
+.hl-none { font-size: .92rem; color: var(--muted); }
+.hl-chev { flex: none; color: var(--muted); font-size: 1.4rem; line-height: 1; }
+
+/* ---------- setting rows ---------- */
+.hl-rows { display: flex; flex-direction: column; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.hl-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 12px; background: none; border: 0; }
+.hl-row + .hl-row { border-top: 1px solid var(--line); }
+.hl-row:active, .hl-players:active, .hl-invite:active { filter: brightness(1.15); }
+.hl-row-label { flex: none; color: var(--muted); font-weight: 700; font-size: .95rem; }
+.hl-row-value { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-weight: 800; line-height: 1.2; }
+.hl-row-value > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-row-value small { font-size: .8rem; font-weight: 700; color: var(--mustard); }
+.hl-dots { display: inline-flex; gap: 3px; margin-right: 8px; vertical-align: middle; }
+.hl-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--mustard)); }
+.hl-invite:focus-visible, .hl-players:focus-visible, .hl-row:focus-visible { outline: 3px solid var(--mustard); outline-offset: -3px; }
+
+/* a klaargezette kamer: one line (name and who is logged in); the explanation is in the invite panel */
+.view-lobby .hl-mid .prep-banner { flex-direction: row; align-items: center; gap: 10px; padding: 4px 12px; min-height: 36px; }
+.view-lobby .hl-mid .prep-banner-kicker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.view-lobby .hl-mid .prep-banner-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; }
+.view-lobby .hl-mid .prep-banner-text { display: none; }
+.view-lobby .hl-mid .prep-banner .acct-marker { margin: 0; align-self: center; flex: none; max-width: 45%; font-size: 0; gap: 4px; }
+.view-lobby .hl-mid .prep-banner .acct-marker b { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-lobby .hl-mid .prep-banner .acct-marker .ico { width: 14px; height: 14px; }
+.view-lobby .hl-mid .acct-marker { font-size: .78rem; padding: 1px 8px; }
+.view-lobby .hl-mid .prep-banner .acct-marker { font-size: 0; }
+
+/* short phones: a little tighter, tap targets stay 44 px or more */
+@media (max-height: 700px) {
+  .view-lobby .hl-mid, .hl-cols, .hl-col { gap: 6px; }
+  .hl-invite { padding-top: 6px; padding-bottom: 6px; }
+  .hl-invite-qr { width: 80px; height: 80px; }
+  .hl-players { padding: 5px 12px; gap: 4px; }
+  .hl-chip .hl-av { width: 24px; height: 24px; font-size: .9rem; }
+  .hl-row { min-height: 46px; }
+  .screen-room-host.view-lobby [data-region="cta"] .btn-xl { min-height: 54px; }
+}
+
+/* ---------- panels ---------- */
+.hl-panel { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.hl-scrim { position: absolute; inset: 0; background: rgba(8, 3, 14, .72); animation: hl-fade .2s ease-out; }
+.hl-sheet {
+  position: relative; display: flex; flex-direction: column; width: min(100%, 520px); max-height: calc(100vh - var(--safe-t) - 40px); max-height: calc(100dvh - var(--safe-t) - 40px);
+  background: var(--bg-2); border: 1px solid var(--line); border-bottom: 0; border-radius: 26px 26px 0 0; box-shadow: var(--shadow);
+  animation: hl-up .26s cubic-bezier(.2, .9, .3, 1); transition: transform .18s ease-out;
+}
+.hl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; padding: 14px 12px 8px 18px; touch-action: none; }
+.hl-head::before { content: ''; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line); }
+.hl-head h2 { margin: 0; font-size: 1.25rem; }
+.hl-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 4px 16px calc(var(--safe-b) + 18px); }
+.hl-body > [data-region] { flex: none; }
+.hl-panel.is-closing { pointer-events: none; }
+.hl-panel.is-closing .hl-scrim { opacity: 0; transition: opacity .18s ease-in; }
+.hl-panel.is-closing .hl-sheet { transform: translateY(100%) !important; transition-timing-function: ease-in; }
+@keyframes hl-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes hl-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* the settings form in a panel: only the part that was tapped; the title says what it is */
+.hl-panel .setup fieldset { border: 0; padding: 0; background: none; }
+.hl-panel .setup legend, .hl-panel .room-disco-settings #room-dcats-label,
+.hl-panel[data-part="win"] .room-disco-settings .room-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hl-panel .room-sub { margin-top: 0; display: flex; flex-direction: column; gap: 8px; }
+.hl-panel .disco-explain { margin: 8px 0 0; }
+.hl-panel[data-part="spel"] [data-hl]:not([data-hl~="spel"]),
+.hl-panel[data-part="categorieen"] [data-hl]:not([data-hl~="categorieen"]),
+.hl-panel[data-part="win"] [data-hl]:not([data-hl~="win"]),
+.hl-panel[data-part="auto"] [data-hl]:not([data-hl~="auto"]),
+.hl-panel[data-part="vragen"] [data-hl]:not([data-hl~="vragen"]),
+.hl-panel[data-part="kaart"] [data-hl]:not([data-hl~="kaart"]),
+.hl-panel[data-part="doel"] [data-hl]:not([data-hl~="doel"]) { display: none !important; }
+[data-hl] { display: flex; flex-direction: column; gap: 8px; }
+.hl-panel .joinbox { grid-template-columns: 1fr; text-align: center; }
+.hl-panel .joinbox-qr { width: min(64vw, 240px); margin: 0 auto; }
+.hl-panel .mix-block { padding: 12px; }
+.hl-panel .host-av-pick { margin-top: 0; }
+.hl-panel[data-part="spelers"] .room-h:not([data-testid="room-answered"]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hl-panel .screenbox-actions .btn { padding: 6px 10px; gap: .4em; white-space: normal; line-height: 1.2; }
+.hl-panel .screenbox-copy, .hl-panel .btn-small { min-height: 44px; }
+.hl-panel .rp .rp-remove { width: 44px; height: 44px; }
+.hl-music-line { margin: 0; text-align: center; font-weight: 700; }
+
+/* ---------- laptop / tv ---------- */
+@media (min-width: 700px) {
+  body.tt-host .screen-room-host.view-lobby { height: calc(100dvh - var(--safe-t) - 28px); }
+  .hl-panel { align-items: center; }
+  .hl-sheet { border-bottom: 1px solid var(--line); border-radius: 26px; animation-name: hl-pop; }
+  .hl-panel.is-closing .hl-sheet { transform: translateY(16px) !important; opacity: 0; transition: transform .18s ease-in, opacity .18s ease-in; }
+}
+@keyframes hl-pop { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (min-width: 900px) {
+  body:has(.screen-room-host.view-lobby) .app { max-width: 960px; }
+  .view-lobby .hl-mid { padding-top: 12px; }
+  .view-lobby .hl-cols { margin: auto 0; }
+  .hl-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  .hl-invite-qr { width: 150px; height: 150px; }
+  .hl-row { min-height: 60px; }
+}
+
+/* ---------- make a room ---------- */
+.host-setup .lead { margin: 0; }
+.host-setup .host-plays-box { display: flex; flex-direction: column; gap: 4px; padding: 6px 14px 14px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); }
+.host-setup .host-name { margin-top: 0; }
+.host-setup:has(input[name="plays"]:not(:checked)) .host-name { display: none; }
+.host-setup:has(input[name="plays"]:not(:checked)) .host-plays-box { padding-bottom: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hl-sheet, .hl-scrim { animation: none !important; transition: none !important; }
+}

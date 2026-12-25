@@ -7,7 +7,7 @@
 // "Kopieer diagnose", a sleeping server, and checks that no player ever receives the song
 // before the reveal.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received, has, waitView, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received, has, waitView, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { checkSquare } from '../../app/js/bingo.js';
 import { createServer } from 'node:net';
 
@@ -118,9 +118,12 @@ export default async function run() {
     assert(await A.evaluate(() => window.__ttRoom.session.isServer === true), 'the player talks to the server');
 
     // ---------- Bingo to a win ----------
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
     await A.waitForFunction(() => window.__ttRoom.session.view?.settings.size === 3);
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     await waitHostView(H, 'answering');
     for (const p of [A, B]) await waitRound(p, 1);
@@ -182,9 +185,12 @@ export default async function run() {
     // ---------- Tijdlijn to a shared win ----------
     await H.getByTestId('room-to-lobby').click();
     await waitHostView(H, 'lobby');
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-timeline').check();
+    await lobbyPanel(H, 'doel');
     for (let i = 0; i < 6; i++) await H.getByTestId('room-goal-minus').click();
     await H.waitForFunction(() => /4/.test(document.querySelector('[data-testid="room-goal-value"]').textContent));
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     for (let r = 1; r <= 4; r++) {
       await H.waitForFunction(() => ['answering', 'won'].includes(document.querySelector('[data-testid="screen-room-host"]').dataset.view));
@@ -212,8 +218,11 @@ export default async function run() {
     // ---------- the spelleider's page is gone; a new player joins anyway ----------
     await H.getByTestId('room-to-lobby').click();
     await waitHostView(H, 'lobby');
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check();
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     for (const p of [A, B]) await waitRound(p, 1);
     await H.close();

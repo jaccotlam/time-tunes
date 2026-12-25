@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, assert, ROOT } from './helpers.mjs';
-import { phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { mixPhone, ACCOUNTS, PLAYBACK, TOP, CLIENT_ID, shareFavourites, waitShared, myShared } from './multi-mix.e2e.mjs';
 import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
@@ -126,8 +126,11 @@ export default async function run() {
     const P = (await phone(browser, local)).page;
     await joinRoom(P, `${URL_}/`, code, 'Sam');
     await waitForPlayers(H, 1);
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     await P.locator('[data-testid="play-panel"]').waitFor({ timeout: 20000 });
     const song = (await serverHost(H)).song;
@@ -168,10 +171,13 @@ export default async function run() {
     const QP = qp.page;
     await joinRoom(QP, `${URL_}/`, qcode, 'Quinn');
     await waitForPlayers(QH, 1);
+    await lobbyPanel(QH, 'spel');
     await QH.getByTestId('room-game-quiz').check();
+    await lobbyPanel(QH, 'vragen');
     await QH.getByTestId('room-quiz-time-15').evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await QH.getByTestId('room-quiz-time-15').check();
     await QH.locator('[data-testid="room-quiz-time-15"]:checked').waitFor();
+    await closeLobbyPanel(QH);
     await QH.getByTestId('room-start').click();
     const qround = async (r) => QP.waitForFunction((n) => { const v = window.__ttRoom?.session?.view; return v?.phase === 'answering' && v.game.round === n && v.game.quiz.deadline; }, r, { timeout: 30000 });
     await qround(1);
@@ -251,9 +257,12 @@ export default async function run() {
     const MP = mp.page;
     await joinRoom(MP, `${URL_}/`, mcode, 'Bram');
     await waitForPlayers(MH, 1);
+    await lobbyPanel(MH, 'spel');
     await MH.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
+    await lobbyPanel(MH, 'kaart');
     await MH.getByTestId('room-size-3').check();
     await shareFavourites(MP);
+    await lobbyPanel(MH, 'muziek');
     await shareFavourites(MH);
     await waitShared(MP, 10);
     await waitShared(MH, 10);
@@ -273,9 +282,12 @@ export default async function run() {
     await MH.locator('[data-testid="screen-room-host"][data-view="lobby"] [data-testid="conn-status"][data-state="online"]').waitFor({ timeout: 40000 });
     await MH.waitForFunction((n) => Number(document.querySelector('[data-testid="mix-counts"]')?.dataset.total) === n, total, { timeout: 20000 });
     assert(true, `after the restart the room still has the ${total} contributed songs`);
+    await lobbyPanel(MH, 'spel');
     await MH.getByTestId('room-game-bingo').check();
+    await lobbyPanel(MH, 'muziek');
     await MH.getByTestId('room-music-mix').check();
     await MP.getByTestId('room-music-is-mix').waitFor({ timeout: 20000 });
+    await closeLobbyPanel(MH);
     await MH.getByTestId('room-start').click();
     await MP.locator('[data-testid="play-panel"]').waitFor({ timeout: 20000 });
     const ms = (await serverHost(MH)).song;

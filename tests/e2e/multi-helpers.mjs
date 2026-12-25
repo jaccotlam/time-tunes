@@ -118,14 +118,34 @@ export async function phone(browser, signal, { seed = null, fixtureDeck = true, 
 /** On #/spelleider: create a room (optionally playing along) and return its code. */
 export async function createRoom(page, { hostPlays = false, name = '' } = {}) {
   await page.getByTestId('host-setup-form').waitFor();
+  // "Ik speel mee" is on by default
   if (hostPlays) {
     await page.getByTestId('host-plays').check();
     await page.getByTestId('host-name').fill(name);
-  }
+  } else await page.getByTestId('host-plays').uncheck();
   await page.getByTestId('host-create').click();
   await page.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor();
   await page.locator('[data-testid="conn-status"][data-state="online"]').waitFor({ timeout: 20000 });
   return (await page.getByTestId('room-code-big').textContent()).trim();
+}
+
+/**
+ * The spelleider's lobby: open the panel behind a row. `name`: 'uitnodigen', 'spelers', 'spel',
+ * 'categorieen', 'win', 'auto', 'vragen', 'kaart', 'doel' or 'muziek'.
+ */
+export async function lobbyPanel(page, name) {
+  if (await page.locator(`.hl-panel[data-part="${name}"]:not([hidden]):not(.is-closing)`).count()) return;
+  await closeLobbyPanel(page);
+  await page.locator(`[data-lobby="${name}"]`).click();
+  await page.locator(`.hl-panel[data-part="${name}"] .hl-sheet`).waitFor();
+}
+
+/** Close the open panel of the lobby (none open: nothing happens). */
+export async function closeLobbyPanel(page) {
+  const open = page.locator('.hl-panel:not([hidden]):not(.is-closing)');
+  if (!await open.count()) return;
+  await open.getByTestId('lobby-panel-close').click();
+  await page.waitForFunction(() => !document.querySelector('.hl-panel:not([hidden])'));
 }
 
 /** Join from the start page with the code (via = 'code') or straight through the link (via = 'link'). */

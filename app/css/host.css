@@ -74,13 +74,7 @@ html:has(body.tt-host) { scroll-padding-bottom: 180px; }
 .host-auto input:checked::after { transform: translateX(18px); }
 .disco-auto-row .btn { flex: none; }
 
-/* ---------- above the start button ---------- */
-.host-summary {
-  display: block; width: 100%; min-height: 44px; margin-bottom: 4px; padding: 0 8px; background: none; border: 0; cursor: pointer;
-  color: var(--muted); font-size: .9rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  text-decoration: underline dotted; text-underline-offset: 4px;
-}
-.host-summary:focus-visible, .host-menu-item:focus-visible, .press:focus-visible, .resume-room:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+.host-menu-item:focus-visible, .press:focus-visible, .resume-room:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
 
 /* ---------- bingo stop: the two ways on side by side, Stop apart below ---------- */
 .disco-go { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }

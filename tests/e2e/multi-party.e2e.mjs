@@ -20,7 +20,7 @@
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { bestSquare, LINES } from '../../app/js/multi/disco.js';
 import { artistVerdict, titleVerdict } from '../../app/js/multi/match.js';
@@ -172,6 +172,9 @@ async function owner(browser, rooms, { tracks = TRACKS } = {}) {
 
 /** Click "Open het grote scherm" and return the new tab (frames of its WebSocket are collected). */
 async function openDisplay(o, code) {
+  // the link to the big screen sits in the lobby's "Uitnodigen" panel
+  const wasOpen = await o.H.locator('.hl-panel[data-part="uitnodigen"]:not([hidden])').count();
+  await lobbyPanel(o.H, 'uitnodigen');
   const link = o.H.getByTestId('host-open-screen');
   const frames = [];
   const onPage = (pg) => {
@@ -185,6 +188,7 @@ async function openDisplay(o, code) {
   D.frames = frames;
   await D.setViewportSize(TV);
   await D.locator('[data-testid="screen-display"][data-status="online"]').waitFor({ timeout: 20000 });
+  if (!wasOpen) await closeLobbyPanel(o.H);
   return D;
 }
 
@@ -630,11 +634,14 @@ async function discoGame(browser, rooms, server) {
   const errs = o.errors;
   for (const p of [A, B, C]) assert(AVATARS.includes((await pview(p)).you.avatar), `${p.name} has an avatar in the room`);
   assert((await pview(A)).you.avatar === '🦄', 'Anouk has the avatar she picked on the join form');
+  await lobbyPanel(H, 'spel');
   await H.getByTestId('room-game-disco').check().catch(() => {});
   assert((await H.locator('input[name="game"]:checked').getAttribute('value')) === 'disco', 'Discobingo is the chosen game (eerste bingo bij 1 lijn)');
   // the script times every answer itself: the spelleider reveals by hand
+  await lobbyPanel(H, 'auto');
   await H.getByTestId('room-disco-auto').uncheck();
   await H.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoReveal === false);
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
 
   // ----- the story: what each player does, round by round (the category comes from the seeded ball) -----
@@ -1229,9 +1236,11 @@ async function otherGames(R, { fresh = false } = {}) {
     const have = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.dataset.avatar), sel);
     for (const n of NAMES) assert(have.includes(avs[n]), `${label}: ${n}'s avatar ${avs[n]} is shown`);
   };
+  await lobbyPanel(H, 'spel');
   await H.getByTestId('room-game-quiz').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await H.getByTestId('room-game-quiz').check();
   await D.locator('[data-testid="screen-game"][data-game="quiz"]').waitFor({ timeout: 10000 });
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   for (const n of NAMES) await P[n].page.waitForFunction(() => window.__ttRoom.session.view?.phase === 'answering' && window.__ttRoom.session.view.game.kind === 'quiz', null, { timeout: 20000 });
   await A.page.waitForFunction(() => !!window.__ttRoom.session.view.game.quiz.deadline, null, { timeout: 20000 });
@@ -1258,9 +1267,11 @@ async function otherGames(R, { fresh = false } = {}) {
   await H.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor({ timeout: 15000 });
 
   // ----- classic Bingo -----
+  await lobbyPanel(H, 'spel');
   await H.getByTestId('room-game-bingo').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await H.getByTestId('room-game-bingo').check();
   await D.locator('[data-testid="screen-game"][data-game="bingo"]').waitFor({ timeout: 10000 });
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   for (const n of NAMES) await P[n].page.waitForFunction(() => window.__ttRoom.session.view?.phase === 'answering' && window.__ttRoom.session.view.game.kind === 'bingo', null, { timeout: 20000 });
   assert(await A.page.getByTestId('react-bar').count() === 0, 'bingo: no reaction bar before answering');
