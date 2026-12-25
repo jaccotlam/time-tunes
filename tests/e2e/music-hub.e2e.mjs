@@ -23,7 +23,7 @@
 import { launch, phoneContext, startServer, useFixtureDeck, assert, shot, OUT } from './helpers.mjs';
 import { installFakeItunes, guardDeezer } from './fake-itunes.mjs';
 import { installFakeSpotify, spTrack, spotifyLogin, SP_PLAYBACK } from './fake-spotify.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, lobbyPanel } from './multi-helpers.mjs';
 
 const MB_GAP = 150; // ms between MusicBrainz requests while the progress is observed
 const REAL_HOSTS = new Set(['musicbrainz.org', 'itunes.apple.com', 'api.spotify.com', 'accounts.spotify.com']);
@@ -618,6 +618,7 @@ export default async function run() {
       new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
       setInterval(look, 200);
     });
+    await lobbyPanel(host, 'muziek');
     await host.getByTestId('room-music').waitFor();
     await host.evaluate(() => { window.__ttHost.session.__mark = 'same'; });
     check(/TimeTunesr-deck/.test(await text(host, 'room-music-name')), 'the lobby starts with the built-in deck');
@@ -641,10 +642,12 @@ export default async function run() {
     check(/Samen met Bram/.test(await text(host, 'room-music-name')), `the lobby shows the new list ("${await text(host, 'room-music-name')}")`);
     check(await P.page.locator('[data-testid="screen-room-player"][data-view="lobby"]').count() === 1, 'the joined player is still in the lobby');
     await shot(host, 'muziek-18-lobby-after');
+    await lobbyPanel(host, 'muziek');
     await host.getByTestId('room-music-other').click();
     await host.locator('[data-testid="deck-pick"][data-deck-id="builtin"]').click();
     await host.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor();
     check(/TimeTunesr-deck/.test(await text(host, 'room-music-name')) && await host.getByTestId('screen-room-host').getAttribute('data-code') === code, 'tapping a saved list in pick mode returns to the lobby with that list');
+    await lobbyPanel(host, 'muziek');
     await host.getByTestId('room-music-other').click();
     await host.getByTestId('music-pick-banner').waitFor();
     await host.getByTestId('music-pick-back').click();

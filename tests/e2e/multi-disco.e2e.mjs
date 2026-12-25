@@ -26,7 +26,7 @@
 // Everything is deterministic: seed 7 (timetunesr.multiSeed.v1), a fixed playlist.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes, silentWav } from './fake-itunes.mjs';
 // the suites here play the four classic categories (multi-helpers.mjs phone() stores them for a new room)
 import { CLASSIC_KEYS as CATEGORY_KEYS, bestSquare, completeLines, LINES } from '../../app/js/multi/disco.js';
@@ -224,9 +224,11 @@ const watched = (page) => page.evaluate(() => ({ ...window.__disco }));
 async function autoOff(H) {
   const box = H.getByTestId('room-disco-auto');
   assert(await box.isChecked(), 'the lobby: "Automatisch naar het resultaat als iedereen geantwoord heeft" is on by default');
+  await lobbyPanel(H, 'auto');
   await box.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await box.uncheck();
   await H.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoReveal === false);
+  await closeLobbyPanel(H);
 }
 
 /**
@@ -279,12 +281,14 @@ async function lobbyChecks(browser, rooms, server) {
   assert((await hroom(small.page)).settings.game === 'disco', 'the room on the server is a Discobingo room (the app asks for it itself)');
   await P.waitForFunction(() => /Discobingo/.test(document.querySelector('[data-testid="room-wait"]')?.textContent || '') && /1 lijn/.test(document.querySelector('[data-testid="room-wait"]').textContent));
   assert(true, 'the player sees "Discobingo (winnen met 1 lijn)" in the waiting room');
+  await lobbyPanel(small.page, 'categorieen');
   await small.page.getByTestId('room-disco-settings').waitFor();
   const need = small.page.getByTestId('room-disco-need');
   await need.waitFor();
   assert(await need.getAttribute('data-missing') === '15', 'a deck of 10 songs: 15 missing');
   assert(/minstens 25 nummers nodig: nog 15 \(10 van 25\)/.test(await need.textContent()), `message: "${(await need.textContent()).trim()}"`);
   assert(await small.page.getByTestId('room-start').isDisabled(), 'start is disabled with too few songs');
+  await lobbyPanel(small.page, 'win');
   for (const w of ['line1', 'line2', 'full']) await small.page.getByTestId(`room-disco-win-${w}`).waitFor();
   assert(await small.page.getByTestId('room-disco-win-line1').isChecked(), '"1 lijn" is the default win');
   await shot(small.page, 'disco-01-host-lobby-too-few');
@@ -743,10 +747,12 @@ async function twoLines(browser, rooms, server, firstCats) {
   await joinRoom(P, server.url, code, 'Anouk', { via: 'link' });
   await waitForPlayers(H, 1);
   await autoOff(H);
+  await lobbyPanel(H, 'win');
   await H.getByTestId('room-disco-win-line2').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await H.getByTestId('room-disco-win-line2').check();
   await P.waitForFunction(() => window.__ttRoom.session.view?.settings.win === 'line2');
   assert(/2 lijnen/.test(await P.getByTestId('room-wait').textContent()), 'the player sees "eerste bingo bij 2 lijnen" in the lobby');
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   const cats = [];
   let lastLines = 0;
@@ -1037,9 +1043,11 @@ async function autoPlayGame(browser, rooms, server) {
   assert(!(await box.isChecked()) && (await hroom(H)).settings.autoPlay === false, 'Automodus is off by default');
   assert(/Automodus/.test(await H.locator('.disco-autoplay').first().textContent()), 'the lobby names it: Automodus');
   await box.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await lobbyPanel(H, 'auto');
   await box.check();
   await H.waitForFunction(() => window.__ttHost?.session?.room?.settings?.autoPlay === true);
   await shot(H, 'disco-60-host-lobby-autoplay');
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   const songOf = async (round) => {
     await H.waitForFunction((r) => window.__ttHost?.session?.room?.game?.round === r && !!window.__ttHost.session.currentSong(), round, { timeout: 30000 });
@@ -1122,6 +1130,7 @@ export default async function run() {
     const host = await phone(browser2, signal);
     await host.page.goto(`${server2.url}#/spelleider`);
     await createRoom(host.page);
+    await lobbyPanel(host.page, 'spel');
     await host.page.getByTestId('room-disco-server-only').waitFor();
     assert(await host.page.getByTestId('room-game-disco').isDisabled(), 'PeerJS route: Discobingo can not be chosen');
     assert(/werken alleen via de kamerserver/.test(await host.page.getByTestId('room-quiz-server-only').textContent()), 'PeerJS route: the notice says "werken alleen via de kamerserver"');

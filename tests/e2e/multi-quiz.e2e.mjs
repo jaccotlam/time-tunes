@@ -8,7 +8,7 @@
 // also shown at 1280×720 (laptop / tv). Last: the PeerJS route says the quiz needs the server.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, received, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { QUIZ_BASE, QUIZ_SPEED } from '../../app/js/multi/quiz.js';
 
@@ -95,7 +95,9 @@ export default async function run() {
     await waitForPlayers(H, 4);
 
     // ---------- lobby: Quiz with its settings ----------
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-quiz').check();
+    await lobbyPanel(H, 'vragen');
     await H.getByTestId('room-quiz-settings').waitFor();
     await segCheck(H, 'room-quiz-time-15');
     await H.locator('[data-testid="room-quiz-time-15"]:checked').waitFor();
@@ -104,6 +106,7 @@ export default async function run() {
     assert(/Verjaardag/.test(await H.getByTestId('room-quiz-summary').textContent()), 'the quiz plays the spelleider\'s own playlist');
     await A.waitForFunction(() => /Quiz/.test(document.querySelector('[data-testid="room-wait"]')?.textContent || '') && /15 s/.test(document.querySelector('[data-testid="room-wait"]').textContent));
     assert(true, 'players see "Quiz (10 vragen, 15 s bedenktijd, …)" in the lobby');
+    await closeLobbyPanel(H);
     await shot(H, 'quiz-01-host-lobby');
     await H.getByTestId('room-start').click();
 
@@ -226,6 +229,7 @@ export default async function run() {
     const host = await phone(browser2, signal);
     await host.page.goto(`${server2.url}#/spelleider`);
     await createRoom(host.page);
+    await lobbyPanel(host.page, 'spel');
     await host.page.getByTestId('room-quiz-server-only').waitFor();
     assert(await host.page.getByTestId('room-game-quiz').isDisabled(), 'PeerJS route: Quiz can not be chosen, "werkt alleen via de kamerserver"');
   } finally {

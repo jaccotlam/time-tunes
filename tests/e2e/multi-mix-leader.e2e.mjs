@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT, ROOT } from './helpers.mjs';
-import { startRoomServer, createRoom, joinRoom, waitForPlayers } from './multi-helpers.mjs';
+import { startRoomServer, createRoom, joinRoom, waitForPlayers, lobbyPanel } from './multi-helpers.mjs';
 import { mixPhone, ACCOUNTS, PLAYBACK, TOP, shareFavourites, waitShared } from './multi-mix.e2e.mjs';
 
 const HOST_CID = '0123456789abcdef0123456789abcdef';
@@ -111,6 +111,7 @@ export default async function run() {
     await joinRoom(D, base, code2, 'Dirk', { via: 'link' });
     await D.getByTestId('mix-no-client').waitFor();
     assert(/spelleider heeft Spotify nog niet ingesteld/.test(await D.getByTestId('mix-no-client').textContent()) && await D.getByTestId('mix-share').count() === 0, 'player: "De spelleider heeft Spotify nog niet ingesteld", no broken button');
+    await lobbyPanel(H2, 'muziek');
     await H2.getByTestId('mix-no-client').waitFor();
     assert(/stel jij als spelleider één keer Spotify in/.test(await H2.getByTestId('mix-no-client').textContent()), 'spelleider: set Spotify up once, then everybody can join in');
     assert(await H2.getByTestId('mix-setup-hint').getAttribute('href') === '#/instellingen/spotify', 'spelleider: one line to the setup help');

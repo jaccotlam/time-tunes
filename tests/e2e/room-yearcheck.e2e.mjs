@@ -10,7 +10,7 @@
 import { launch, startServer, assert } from './helpers.mjs';
 import { installFakeItunes, guardDeezer } from './fake-itunes.mjs';
 import { installFakeSpotify, spTrack, spotifyLogin } from './fake-spotify.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, reveal, lobbyPanel } from './multi-helpers.mjs';
 
 const N = 60; // songs in the list (more than FUN_MIN = 30, so unchecked ones are held back)
 const LIST_ID = 'FeestClassicsAbcdefghi'; // a Spotify playlist id (22 characters)
@@ -67,10 +67,12 @@ export default async function run() {
     const aStats = await guardDeezer(a.context);
     await joinRoom(a.page, server.url, code, 'Anouk');
     await waitForPlayers(host.page, 1);
+    await lobbyPanel(host.page, 'spel');
     await host.page.getByTestId('room-game-timeline').click();
 
     // "Andere muziek kiezen" -> the hub -> the Spotify tile -> the sheet -> "Kies en speel direct"
     allowUpTo(34);
+    await lobbyPanel(host.page, 'muziek');
     await host.page.getByTestId('room-music-other').click();
     await host.page.getByTestId('screen-playlists').waitFor();
     await host.page.getByTestId('music-pick-banner').waitFor();

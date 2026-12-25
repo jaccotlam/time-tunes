@@ -20,7 +20,7 @@
 // used through their UI. Deterministic: seed 7 (timetunesr.multiSeed.v1), a generated playlist.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { bestSquare } from '../../app/js/multi/disco.js';
 import { artistVerdict, titleVerdict } from '../../app/js/multi/match.js';
@@ -131,6 +131,9 @@ async function owner(browser, rooms) {
 
 /** Click "Open het grote scherm" and return the new tab (frames of its WebSocket are collected). */
 async function openDisplay(o, code) {
+  // the link to the big screen sits in the lobby's "Uitnodigen" panel
+  const wasOpen = await o.H.locator('.hl-panel[data-part="uitnodigen"]:not([hidden])').count();
+  await lobbyPanel(o.H, 'uitnodigen');
   const link = o.H.getByTestId('host-open-screen');
   const href = await link.getAttribute('href');
   assert(/#\/scherm\/[A-Z]{4}$/.test(href) && href.endsWith(`#/scherm/${code}`), `"Open het grote scherm" links to #/scherm/${code} (${href})`);
@@ -146,6 +149,7 @@ async function openDisplay(o, code) {
   D.frames = frames;
   await D.setViewportSize(TV);
   await D.locator('[data-testid="screen-display"][data-status="online"]').waitFor({ timeout: 20000 });
+  if (!wasOpen) await closeLobbyPanel(o.H);
   return D;
 }
 /** Collect the display's localStorage writes (it is about to reload or close). */
@@ -247,6 +251,7 @@ async function mainGame(browser, rooms, server) {
   assert(!!idBefore['timetunesr.multiServerHost.v1'] && !!idBefore['timetunesr.multiHostId.v1'], 'the host tab has stored its identity (server host key, host id)');
 
   // ----- host tab: the screen box -----
+  await lobbyPanel(H, 'uitnodigen');
   await H.getByTestId('host-screenbox').waitFor();
   assert(await H.getByTestId('host-share').isVisible() && /#\/scherm\/[A-Z]{4}/.test(await H.getByTestId('host-screen-link').textContent()), 'the host tab offers "Deel" and a copyable link to the display');
   assert(await H.getByTestId('host-screen-connected').count() === 0, 'no display yet: no "Groot scherm verbonden"');
@@ -281,6 +286,7 @@ async function mainGame(browser, rooms, server) {
   await H.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor({ timeout: 20000 });
   await H.locator('[data-testid="conn-status"][data-state="online"]').waitFor({ timeout: 20000 });
   assert((await H.getByTestId('room-code-big').textContent()).trim() === code, 'reloaded host tab: the same room, as the spelleider');
+  await lobbyPanel(H, 'uitnodigen');
   await H.getByTestId('host-screen-connected').waitFor({ timeout: 10000 });
   assert(await attr(H, 'host-screen-connected', 'data-count') === '1', 'after both reloads the host still sees the display (1)');
 
@@ -293,6 +299,7 @@ async function mainGame(browser, rooms, server) {
   D = await openDisplay(o, code);
   await H.getByTestId('host-screen-connected').waitFor({ timeout: 10000 });
 
+  await closeLobbyPanel(H);
   // ----- players join: they appear on the display -----
   const joined = {};
   const join = async (name, opts = {}) => {
@@ -319,6 +326,7 @@ async function mainGame(browser, rooms, server) {
   // the chosen game follows the host's choice
   const gameLabels = [['bingo', 'Bingo'], ['timeline', 'Tijdlijn'], ['quiz', 'Quiz'], ['disco', 'Discobingo']];
   for (const [val, label] of gameLabels) {
+    await lobbyPanel(H, 'spel');
     const radio = H.getByTestId(`room-game-${val}`);
     await radio.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await radio.check();
@@ -327,6 +335,7 @@ async function mainGame(browser, rooms, server) {
   }
   assert(/eerste bingo bij 1 lijn/.test(await D.getByTestId('screen-game').textContent()), 'Discobingo on the display: "eerste bingo bij 1 lijn"');
   // this game reveals by hand (the automatic reveal has its own game in multi-disco.e2e.mjs)
+  await lobbyPanel(H, 'auto');
   await H.getByTestId('room-disco-auto').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await H.getByTestId('room-disco-auto').uncheck();
   await D.waitForFunction(() => window.__ttScreen?.session?.view?.settings?.autoReveal === false, null, { timeout: 10000 });
@@ -338,6 +347,7 @@ async function mainGame(browser, rooms, server) {
   let leaverBefore = null;
   const reloadRound = 1;
   let from = D.frames.length;
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   let finished = false;
   for (let round = 1; round <= 12 && !finished; round++) {
@@ -630,10 +640,12 @@ async function quizOnDisplay(browser, rooms, server) {
   const ps = [];
   for (const nm of names) { const p = await phone(browser, rooms); await joinRoom(p.page, server.url, code, nm, { via: 'link' }); ps.push(p); }
   await waitForPlayers(H, 2);
+  await lobbyPanel(H, 'spel');
   await H.getByTestId('room-game-quiz').evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await H.getByTestId('room-game-quiz').check();
   await D.locator('[data-testid="screen-game"][data-game="quiz"]').waitFor();
   const from = D.frames.length;
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   await D.waitForFunction(() => { const v = window.__ttScreen?.session?.view; return v?.phase === 'answering' && v.game?.quiz?.deadline; }, null, { timeout: 30000 });
   const { song } = await serverHost(H);
@@ -685,11 +697,13 @@ async function bingoOnDisplay(browser, rooms, server) {
   for (const nm of ['Anouk', 'Bram']) { const p = await phone(browser, rooms); await joinRoom(p.page, server.url, code, nm, { via: 'link' }); ps.push(p); }
   const [A, B] = ps;
   await waitForPlayers(H, 2);
+  await lobbyPanel(H, 'spel');
   const radio = H.getByTestId('room-game-bingo');
   await radio.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await radio.check();
   await D.locator('[data-testid="screen-game"][data-game="bingo"]').waitFor();
   const from = D.frames.length;
+  await closeLobbyPanel(H);
   await H.getByTestId('room-start').click();
   await waitDisplayRound(D, 1, 'answering');
   await D.getByTestId('screen-listen').waitFor();

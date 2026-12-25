@@ -9,7 +9,7 @@
 //     round (Even of oneven) is judged and its truth shown; no horizontal scroll at 390 px.
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { decadeOf, DEFAULT_CATS } from '../../app/js/multi/disco.js';
 
@@ -71,6 +71,7 @@ export default async function run() {
     const H = host.page;
     await H.goto(`${server.url}#/spelleider`);
     const code = await createRoom(H);
+    await lobbyPanel(H, 'categorieen');
     await H.getByTestId('room-dcats').waitFor();
     // the catalogue, the default five
     const tiles = await H.locator('[data-testid^="room-dcat-"]').evaluateAll((els) => els.map((e) => [e.dataset.testid.slice(10), e.checked]));
@@ -113,6 +114,7 @@ export default async function run() {
     await shot(tv.page, 'dcats-04-screen-lobby');
 
     // the game: Decennium and Even of oneven only
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     let decadeDone = false;
     let pairDone = false;

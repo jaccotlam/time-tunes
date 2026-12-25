@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, startServer, assert, OUT, ROOT } from './helpers.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { SERVER_PROTOCOL_VERSION } from '../../app/js/multi/server-protocol.js';
 
@@ -276,6 +276,7 @@ export default async function main() {
     await joinRoom(A, base, code, 'Anouk', { via: 'link' });
     await joinRoom(B, base, code, 'Bram', { via: 'code' });
     await waitForPlayers(H, 2);
+    await lobbyPanel(H, 'muziek');
     await H.getByTestId('mix-link-use').waitFor();
     assert(JSON.stringify(await linkUse(H)) === '[0,0]', 'the lobby shows per link "0 van 5"');
 
@@ -377,9 +378,12 @@ export default async function main() {
     }
 
     // ---------- Discobingo from the mix: songs of both come up ----------
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-disco').check();
+    await lobbyPanel(H, 'muziek');
     await H.getByTestId('room-music-mix').check();
     await H.locator('[data-testid="room-start"]:not([disabled])').waitFor({ timeout: 15000 });
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     const by = new Set();
     for (let round = 1; round <= 14 && !(by.has('Anouk') && by.has('Bram')); round++) {

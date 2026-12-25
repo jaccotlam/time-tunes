@@ -10,7 +10,7 @@
 // the PeerJS route (only works with the server).
 import { launch, startServer, assert, OUT } from './helpers.mjs';
 import { join } from 'node:path';
-import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, reveal } from './multi-helpers.mjs';
+import { startRoomServer, startSignal, phone, createRoom, joinRoom, waitForPlayers, serverHost, view, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { installFakeItunes } from './fake-itunes.mjs';
 import { checkSquare } from '../../app/js/bingo.js';
 
@@ -191,13 +191,16 @@ export default async function run() {
     await joinRoom(A, base, code, 'Anouk', { via: 'code' });
     await joinRoom(B, base, code, 'Bram', { via: 'link' });
     await waitForPlayers(H, 2);
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
     // the choice goes to the server and back: wait for the lobby to show Bingo's numbers, not Discobingo's
     await H.waitForFunction(() => document.querySelector('[data-testid="room-mix-need"]')?.getAttribute('data-missing') === '16', null, { timeout: 10000 }).catch(() => {});
     assert(/nog geen nummers/.test((await counts(H)).text), 'lobby: "Mix van de groep: nog geen nummers"');
     assert(await H.getByTestId('room-music-mix').isDisabled(), 'Mix van de groep can not be chosen yet');
     assert(Number(await H.getByTestId('room-mix-need').getAttribute('data-missing')) === 16, 'Bingo 4×4 needs 16 songs: the lobby says how many are missing');
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
+    await lobbyPanel(H, 'muziek');
     await H.locator('[data-testid="room-mix-need"][data-missing="10"]').waitFor();
     const consent = await A.getByTestId('mix-consent').textContent();
     assert(consent === 'Je deelt een deel van je meest geluisterde nummers met deze kamer; de anderen zien ze pas als ze gespeeld worden.', 'consent text on the player\'s phone');
@@ -234,6 +237,7 @@ export default async function run() {
     await waitForPlayers(H, 2);
     assert(await H.locator('[data-testid^="room-player-"]').count() === 2, 'no second Bram in the room');
 
+    await lobbyPanel(H, 'muziek');
     // ---------- the spelleider shares too ----------
     await shareFavourites(H);
     await waitShared(H, 10);
@@ -267,11 +271,14 @@ export default async function run() {
     assert(true, `after a server restart (room put back by the spelleider's phone) all ${ch.total} songs of the 3 phones are back: sent again automatically`);
 
     // ---------- Bingo from the mix (30-second fragments) ----------
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check(); // the lobby now starts on Discobingo
+    await lobbyPanel(H, 'muziek');
     await H.getByTestId('room-music-mix').check();
     await A.getByTestId('room-music-is-mix').waitFor();
     await H.getByTestId('room-mix-ok').waitFor();
     await shot(H, 'mix-06-host-mix-chosen');
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     const played = new Set();
     let round = 0;
@@ -306,14 +313,18 @@ export default async function run() {
     // ---------- Tijdlijn from the mix, whole songs via Spotify on the spelleider's phone ----------
     await H.getByTestId('room-to-lobby').click();
     await H.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor();
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-timeline').check();
+    await lobbyPanel(H, 'doel');
     for (let i = 0; i < 5; i++) await H.getByTestId('room-goal-minus').click();
     await H.locator('[data-testid="room-goal-value"] b', { hasText: '5' }).waitFor();
     await H.evaluate(() => window.__tt.spotify.setSettings({ source: 'spotify' }));
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check(); // redraw the lobby with the new source …
     await H.getByTestId('room-game-timeline').check(); // … and back
     const spotifyHave = Number(await H.getByTestId('room-mix-have').getAttribute('data-have'));
     assert(spotifyHave === titles.size, `Spotify source: all ${spotifyHave} songs count, also those without a fragment`);
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     // songs of the Bingo game stay "known": they were played and revealed
     round = 0;
@@ -350,9 +361,12 @@ export default async function run() {
     // ---------- a Quiz from the mix: questions about contributed songs, wrong answers from the leader's own music ----------
     await H.getByTestId('room-to-lobby').click();
     await H.locator('[data-testid="screen-room-host"][data-view="lobby"]').waitFor();
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-quiz').check();
+    await lobbyPanel(H, 'vragen');
     await H.getByTestId('room-quiz-settings').waitFor();
     assert(/Mix van de groep/.test(await H.getByTestId('room-quiz-summary').textContent()), 'quiz lobby: music is the Mix van de groep, wrong answers from the own music');
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     const knownQ = new Set(played);
     for (let round = 1; round <= 10; round++) {
@@ -383,10 +397,14 @@ export default async function run() {
     assert(await A.evaluate(() => localStorage.getItem('timetunesr.mixShare.v1')) === null, 'nothing of it stays on her phone either');
 
     // ---------- too few songs: explained, start disabled ----------
+    await lobbyPanel(H, 'muziek');
     await H.getByTestId('mix-withdraw').click();
     await H.waitForFunction(() => document.querySelector('[data-testid="mix-counts"]')?.dataset.contributors === '1', null, { timeout: 20000 });
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check();
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-4').check();
+    await lobbyPanel(H, 'muziek');
     await H.locator('[data-testid="room-mix-need"]', { hasText: '4×4' }).waitFor();
     const need = await H.getByTestId('room-mix-need').textContent();
     assert(/Te weinig nummers in de mix/.test(need) && /minstens 16/.test(need), `too few for Bingo 4×4: "${need.trim()}"`);
@@ -431,6 +449,7 @@ export default async function run() {
     const host = await phone(browser2, signal);
     await host.page.goto(`${server2.url}#/spelleider`);
     const code = await createRoom(host.page);
+    await lobbyPanel(host.page, 'muziek');
     await host.page.getByTestId('mix-server-only').waitFor();
     const p = await phone(browser2, signal);
     await joinRoom(p.page, server2.url, code, 'Eva');

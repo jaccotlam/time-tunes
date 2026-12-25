@@ -3,7 +3,7 @@
 // of the host, a player who drops out, late join, removal), then Tijdlijn to a shared win,
 // and checks that nothing about the running song reaches a player before the reveal.
 import { launch, startServer, assert, shot } from './helpers.mjs';
-import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, view, received, has, waitView, reveal, removeInGame, closeRoom } from './multi-helpers.mjs';
+import { startSignal, phone, createRoom, joinRoom, waitForPlayers, hostRoom, view, received, has, waitView, reveal, removeInGame, closeRoom, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 import { checkSquare, findBingo } from '../../app/js/bingo.js';
 
 const SEED = 7;
@@ -127,9 +127,11 @@ export default async function run() {
     await shot(A, '72-multi-player-lobby');
 
     // ---------- Bingo ----------
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
     await A.waitForFunction(() => window.__ttRoom.session.view?.settings.size === 3);
     assert(true, 'settings reach the players (3×3)');
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     await waitView(H, 'answering');
     for (const p of [A, B, C.page]) await waitRound(p, 1);
@@ -274,10 +276,13 @@ export default async function run() {
     // ---------- Tijdlijn: Anouk and Bram both perfect -> shared win ----------
     await H.getByTestId('room-to-lobby').click();
     await waitView(H, 'lobby');
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-timeline').check();
+    await lobbyPanel(H, 'doel');
     for (let i = 0; i < 6; i++) await H.getByTestId('room-goal-minus').click();
     const goal = Number((await H.getByTestId('room-goal-value').textContent()).match(/\d+/)[0]);
     assert(goal === 4, `goal set to ${goal}`);
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     for (let r = 1; r <= goal; r++) {
       await H.waitForFunction(() => ['answering', 'won'].includes(document.querySelector('[data-testid="screen-room-host"]').dataset.view));
@@ -334,8 +339,11 @@ export default async function run() {
     const E = (await phone(browser, signal)).page; pages.push(E);
     await joinRoom(E, server.url, code2, 'Eva');
     await waitForPlayers(H, 2);
+    await lobbyPanel(H, 'spel');
     await H.getByTestId('room-game-bingo').check();
+    await lobbyPanel(H, 'kaart');
     await H.getByTestId('room-size-3').check();
+    await closeLobbyPanel(H);
     await H.getByTestId('room-start').click();
     await H.getByTestId('host-own').waitFor();
     s = await song(H);

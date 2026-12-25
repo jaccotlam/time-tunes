@@ -2,7 +2,7 @@
 // playlist to the server at the start, and every song of the game comes from it.
 import { startServer, launch, assert } from './helpers.mjs';
 import { TRACKS } from './playlist-fixture.mjs';
-import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal } from './multi-helpers.mjs';
+import { startRoomServer, phone, createRoom, joinRoom, waitForPlayers, serverHost, reveal, lobbyPanel, closeLobbyPanel } from './multi-helpers.mjs';
 
 export default async function run() {
   const rooms = await startRoomServer();
@@ -19,7 +19,9 @@ export default async function run() {
     const a = await phone(browser, rooms);
     await joinRoom(a.page, server.url, code, 'Anouk', { via: 'code' });
     await waitForPlayers(host.page, 1);
+    await lobbyPanel(host.page, 'spel');
     await host.page.getByTestId('room-game-timeline').click();
+    await closeLobbyPanel(host.page);
     await host.page.getByTestId('room-start').click();
     const ids = new Set(TRACKS.map((t) => t.itunesId));
     const titles = new Set(TRACKS.map((t) => t.title));
