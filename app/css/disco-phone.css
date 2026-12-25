@@ -126,6 +126,7 @@
 /* question: everything in the upper half, so the keyboard never covers field or button */
 .ph-q { display: flex; flex-direction: column; gap: 10px; }
 .ph-q-line { font-family: var(--font-display); font-weight: 900; font-size: clamp(1.45rem, 7vw, 1.9rem); line-height: 1.1; margin-top: 4px; }
+.ph-q-more { display: none; }
 .ph-q-hint { color: var(--muted); font-weight: 600; font-size: .95rem; margin-top: -6px !important; }
 .ph-input {
   width: 100%; min-height: 64px; border-radius: 18px; border: 3px solid var(--c); background: rgba(0, 0, 0, .32);
@@ -356,6 +357,7 @@
   .ph-q { gap: 8px; }
   .ph-q-line { font-size: 1.35rem; margin-top: 0; }
   .ph-q-hint { display: none; }
+  .ph-q-more { display: inline; }
   .ph-input { min-height: 56px; }
   .ph-year { font-size: 2rem; }
   .ph-lock { min-height: 56px; }

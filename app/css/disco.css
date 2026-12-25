@@ -238,6 +238,10 @@ button.dq:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .dr.is-wrong .dr-verdict { color: #ff9a9a; }
 .dr.is-doubt .dr-verdict { color: var(--mustard); }
 
+/* the spelleider's progress list, folded away on a phone */
+.host-progress > summary { cursor: pointer; min-height: 44px; display: list-item; align-content: center; }
+.host-progress > ol { margin-top: 8px; }
+
 /* the spelleider's regie */
 .regie { display: flex; flex-direction: column; gap: 10px; }
 .regie-h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -300,6 +304,7 @@ button.dq:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   .is-disco .disco-host [data-region="own"] { order: 6; }
   .is-disco .disco-host [data-region="progress"] { order: 7; }
   .is-disco.view-revealed .disco-host [data-region="players"] { order: 8; }
+  .is-disco.view-revealed .disco-host [data-region="progress"] { order: 9; }
   .is-disco .disco-host [data-region="mix"] { order: 9; }
   .is-disco .disco-host [data-region="cta"] { order: 10; }
 }

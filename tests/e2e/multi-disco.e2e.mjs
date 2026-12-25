@@ -710,9 +710,22 @@ async function hostPlaysGame(browser, rooms, server) {
     await reveal(H);
     await H.locator('[data-testid="screen-room-host"][data-view="revealed"]').waitFor();
     await H.locator('[data-testid="host-own"] [data-testid="disco-verdict"]').waitFor();
-    assert(await H.getByTestId('disco-regie').isVisible() && await noScroll(H), `round ${round}: the regie and the own result fit a phone`);
+    // the own result is the spelleider's screen; the regie is in a panel behind the avatars
+    const regie = async (fn) => {
+      await H.getByTestId('host-avatars').click();
+      await H.locator('[data-testid="host-panel"][data-panel="regie"]').waitFor();
+      assert(await H.getByTestId('disco-regie').isVisible() && await noScroll(H), `round ${round}: the regie fits a phone`);
+      await fn();
+      await H.getByTestId('host-panel-close').click();
+      await H.getByTestId('host-panel').waitFor({ state: 'detached' });
+    };
+    const tapOn = () => H.locator('[data-testid="disco-moment"][data-moment="verdict"]').click({ timeout: 4000 }).catch(() => {});
+    assert(await noScroll(H) && await H.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight), `round ${round}: the own result fits a phone, no page scroll`);
     if (round !== 2) {
-      assert(await attr(H, 'disco-verdict', 'data-verdict') === 'right' && await attr(H, 'disco-choose', 'data-state') === 'choose', 'Ilse is right and may choose a square');
+      assert(await attr(H, 'disco-verdict', 'data-verdict') === 'right', 'Ilse is right');
+      await tapOn();
+      assert(await attr(H, 'disco-choose', 'data-state') === 'choose', 'Ilse may choose a square');
+      await regie(async () => {});
       await stamp(H, { host: true });
       stamps++;
       assert((await hown(H)).game.mine.stamped === stamps, `Ilse's card on the phone-sized screen: ${stamps} stamped`);
@@ -720,8 +733,13 @@ async function hostPlaysGame(browser, rooms, server) {
     } else {
       assert(await attr(H, 'disco-verdict', 'data-verdict') === 'wrong', 'a wrong answer of the spelleider is wrong');
       // the spelleider judges her own answer too: flip it
-      const rowI = await rowOf(H, 'Ilse');
-      await H.getByTestId(`disco-flip-${rowI}`).click();
+      await tapOn();
+      await regie(async () => {
+        const rowI = await rowOf(H, 'Ilse');
+        await H.getByTestId(`disco-flip-${rowI}`).click();
+        await H.locator(`[data-testid="disco-regie-row"][data-name="Ilse"][data-verdict="right"]`).waitFor();
+      });
+      await tapOn();
       await H.locator('[data-testid="host-own"] [data-testid="disco-verdict"][data-verdict="right"]').waitFor();
       await stamp(H, { host: true });
       stamps++;

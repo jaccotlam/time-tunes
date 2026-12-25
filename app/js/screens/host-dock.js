@@ -235,7 +235,7 @@ export function tickUndoBar(root, now) {
  * `share`, `home`: show that row. `stop`: 'tap' (there is a way back), 'hold' or null.
  * `close`: { label, explain }. `leaving`: the id of a player on the way out.
  */
-export function menuHtml({ code, share, lock, players, leaving, stop, home, close }) {
+export function menuHtml({ code, share, lock, players, leaving, stop, home, close, top = '' }) {
   const item = (action, testid, icon, label, sub = '') => `<li><button type="button" class="host-menu-item" data-action="${action}" data-testid="${testid}">${icon}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button></li>`;
   const stopText = '<span><b>Stop dit potje</b><small>Terug naar de lobby, iedereen blijft in de kamer</small></span>';
   const others = (players || []).map((p, i) => ({ p, i })).filter((x) => !x.p.host);
@@ -245,6 +245,7 @@ export function menuHtml({ code, share, lock, players, leaving, stop, home, clos
         <h2 id="host-menu-title">Kamer ${esc(code)}</h2>
         <button type="button" class="icon-btn" data-action="menu-close" data-testid="host-menu-close" aria-label="Menu sluiten">${icons.close}</button>
       </div>
+      ${top}
       <ul class="host-menu-list">
         ${share ? item('menu-share', 'host-menu-share', icons.users, 'Laat iemand meedoen', 'Code en QR-code') : ''}
         ${lock ? item('lock', 'host-lock', dockIcons.lock, 'Schermslot', 'Tikken doet niets tot je ontgrendelt') : ''}

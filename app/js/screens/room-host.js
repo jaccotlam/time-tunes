@@ -35,6 +35,8 @@ import {
   bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml, withLate, lateText, namesText,
 } from './room-disco.js';
 import { createSwipeSpin } from './swipe-spin.js';
+import { createPlayScreen } from './host-play-screen.js';
+import { stripHtml, everyoneReady } from './host-play.js';
 import {
   createTapGuard, bindHold, undoTexts, undoBarHtml, tickUndoBar, menuHtml, menuIcon, lockHtml,
 } from './host-dock.js';
@@ -245,11 +247,70 @@ export function render(root, { deck: firstDeck, navigate }) {
     navigate(code ? `#/kamer/${code}` : '#/kamer');
   }
 
-  function skeleton(vn) {
+  // ---------- Discobingo, playing along: the player's screen with the spelleider's strip ----------
+  const playScreen = createPlayScreen({
+    root,
+    getSession: () => session,
+    redraw: () => { if (session) draw(); },
+    onLand: () => { if (session) draw(); },
+    flick: (round) => swipe.takeSpin(round),
+    mixHtml: () => (ms ? mixBlockHtml(ms, session.meta, { inGame: true, music: session.room.settings.music, leader: true, gameLabel: gameName(session.room.settings.game) }) : null),
+    guard: (fn) => guard(fn),
+    lockTap: (t) => dockGuard.lock(t),
+    big: wide(),
+  });
+  /** A round of Discobingo on the phone that leads, with an own card. */
+  const playsAlong = (vn) => ROUND_PHASES.has(vn) && inDisco() && leads() && !!session.hostView()?.game?.mine;
+
+  function drawPlay(vn) {
+    const r = session.room;
+    const sv = spectator();
+    const m = session.meta;
+    const banner = `${playScreen.draw()}${serverStatusHtml()}`;
+    region('status', banner, () => banner);
+    syncAudio();
+    region('sheet', JSON.stringify([sheetOpen, r.code, m?.screens || 0]), () => (sheetOpen ? sheetHtml(r.code) : ''));
+    ensureMix();
+    const step = playScreen.step(!!waiting);
+    // the main button: locked for a moment whenever it starts to do something else
+    const disco = sv.game.disco;
+    dockGuard.update(`${step}|${r.game.round}|${disco.bingo?.win || ''}`, step === 'bingo' ? SETTLE_BINGO_MS : SETTLE_MS);
+    const online = sv.players.filter((p) => p.playing && p.online);
+    const secondTap = armed && !everyoneReady(sv) ? armedText(online) : '';
+    const drain = armed ? `<span class="room-reveal-drain" aria-hidden="true"><i style="animation-duration:${ARM_MS}ms;animation-delay:${armed.until - ARM_MS - Date.now()}ms"></i></span>` : '';
+    const ctx = () => ({
+      hv: session.hostView(), sv, armed: secondTap, drain, waiting: waitingHtml(online, disco.lateIds), waitHtml: step === 'wait' ? waitCta(sv) : '',
+      left: left(r.game), settings: r.settings, now: serverNow(), autoPlay: canAutoPlay(), canHold: canUndo(),
+    });
+    dock([step, sv.players, sv.game.disco, sv.game.reveal?.results, secondTap, left(r.game), r.settings.autoPlay, canAutoPlay(), canUndo(), waiting && [secondsLeft(), waiting.kind]], () => stripHtml(step, ctx()));
+    regions.cta.dataset.step = step;
+    playScreen.drawPanel(regions.panel, { sv, armed: secondTap, drain });
+    // the buttons that judge (and what shifts under them) settle after a change
+    if (vn === 'revealed') {
+      rowsGuard.apply(regions.cta, '[data-action="disco-judge"]');
+      rowsGuard.apply(regions.panel, '[data-action="disco-judge"]');
+    }
+    dockGuard.apply(regions.panel, '[data-action="reveal"]');
+    drawOverlays(sv, vn);
+  }
+
+  // everybody's progress: folded away on a phone (the regie and the players go first)
+  let progressOpen = null;
+  const progressHtml = (sv) => `<details class="host-progress"${progressOpen ?? window.matchMedia('(min-width: 900px)').matches ? ' open' : ''}><summary class="room-h" data-action="progress-toggle">Voortgang</summary>${discoProgressHtml(sv)}</details>`;
+
+  function skeleton(vn, along = false) {
     if (unmountPv) { unmountPv(); unmountPv = null; }
     stage?.destroy();
     stage = null;
+    playScreen.unmount();
     for (const k of Object.keys(regions)) delete regions[k];
+    document.body.classList.toggle('tt-host-play', along);
+    if (along) {
+      playScreen.mount(session.room.code);
+      document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host');
+      for (const el of root.querySelectorAll('[data-region]')) { regions[el.dataset.region] = el; keys[el.dataset.region] = null; }
+      return;
+    }
     const r = session.room;
     const code = r?.code || session.code || '';
     // during a round the menu replaces the way home: a tap by accident must not stop the music
@@ -322,7 +383,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     stage.sync(sv.game.disco, { now: serverNow(), phase: session.room.phase, round: sv.game.round, flick: swipe.takeSpin(sv.game.round) });
     return stage.landed;
   }
-  const discoLanded = () => (stage ? stage.landed : serverNow() >= discoLandedAt(spectator()?.game?.disco));
+  const discoLanded = () => (playScreen.on ? playScreen.landed : stage ? stage.landed : serverNow() >= discoLandedAt(spectator()?.game?.disco));
 
   /** Keep the hidden player on the running song. */
   function syncAudio() {
@@ -407,7 +468,11 @@ export function render(root, { deck: firstDeck, navigate }) {
     syncWorker(vn);
     syncHostState(vn);
     const kind = session.room?.game?.kind || '';
-    if (vn !== viewName || kind !== drawnKind) { viewName = vn; drawnKind = kind; skeleton(vn); window.scrollTo(0, 0); }
+    const along = !!session.room && playsAlong(vn);
+    // playing along is one screen for the whole round: answering and revealed share it
+    const screen = along ? 'play' : vn;
+    if (screen !== viewName || kind !== drawnKind) { viewName = screen; drawnKind = kind; skeleton(vn, along); window.scrollTo(0, 0); }
+    if (along) { drawPlay(vn); return; }
     const landed = syncStage(vn);
     syncAudio();
     ctl.sync();
@@ -454,7 +519,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       region('rows', JSON.stringify(rows), () => rowsHtml(...rows));
       dock([r.players.length, r.settings, shownCats(), mixMeta, dk], () => lobbyCta());
     } else if (vn === 'answering' && kind === 'disco') {
-      region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
+      region('progress', JSON.stringify([sv.game.disco.progress]), () => progressHtml(sv));
       const hv = session.hostView();
       const late = lateOwn(hv);
       region('own', late ? lateKey(late) : `${dctl.key()}|${landed}`, () => (late ? lateOwnHtml(late) : hv ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw antwoord, ${esc(hv.you.name)}</h2>${landed ? discoAnswerHtml(hv, dctl.local) : spinWaitHtml()}${hv.game?.mine ? discoCardHtml(hv.game.mine, { cat: landed ? hv.game.disco.cat : null, testid: 'host-disco-card', name: hv.you.name }) : ''}</section>` : ''));
@@ -480,7 +545,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       dock([sv.game.quiz.reveal?.last], () => nextCta());
     } else if (vn === 'revealed' && kind === 'disco') {
       region('song', JSON.stringify([sv.game.reveal?.song]), () => songHtml(sv));
-      region('progress', JSON.stringify([sv.game.disco.progress]), () => `<h2 class="room-h">Voortgang</h2>${discoProgressHtml(sv)}`);
+      region('progress', JSON.stringify([sv.game.disco.progress]), () => progressHtml(sv));
       region('main', JSON.stringify([sv.game.reveal, sv.game.disco]), () => `${sv.game.disco.bingo ? `${confettiHtml()}${bingoStopHtml(sv)}` : ''}${stagesHtml(sv.game.disco)}${regieHtml(sv)}`);
       const hv = session.hostView();
       const late = lateOwn(hv);
@@ -514,8 +579,10 @@ export function render(root, { deck: firstDeck, navigate }) {
     if (armed && (vn !== 'answering' || r.game.round !== armed.round || everyoneReady(sv))) disarm();
     syncWaiting(sv);
     // the main button: locked for a moment whenever it starts to do something else
-    const [key, ms] = dockKey(vn, sv);
-    dockGuard.update(key, ms);
+    if (!playsAlong(vn)) {
+      const [key, ms] = dockKey(vn, sv);
+      dockGuard.update(key, ms);
+    }
     // the judging rows: locked when a verdict or a row moves them (not when they first appear)
     if (vn === 'revealed') {
       const rows = JSON.stringify((r.game.kind === 'disco' ? sv.game.reveal?.results : hostResults(sv).game.reveal?.results)?.map((x) => [x.id, x.verdict ?? x.correct]));
@@ -572,7 +639,11 @@ export function render(root, { deck: firstDeck, navigate }) {
     const r = session.room;
     const inRound = ROUND_PHASES.has(vn);
     const close = closeExplain();
-    region('menu', JSON.stringify([menuOpen, r.code, vn, leads(), menuOpen && sv.players, removal?.id, canUndo(), close.label]), () => (menuOpen ? menuHtml({
+    const along = playScreen.on;
+    const menuKey = JSON.stringify([menuOpen, r.code, vn, leads(), menuOpen && sv.players, removal?.id, canUndo(), close.label, along && [r.settings.autoPlay, canAutoPlay()]]);
+    if (along && keys.menu !== menuKey) playScreen.parkMusic();
+    region('menu', menuKey, () => (menuOpen ? menuHtml({
+      top: along ? playScreen.menuTop({ autoPlay: canAutoPlay() ? r.settings.autoPlay === true : null }) : '',
       code: r.code,
       share: vn !== 'lobby',
       lock: inRound,
@@ -582,6 +653,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       home: inRound,
       close,
     }) : ''));
+    if (along) playScreen.placeMusic();
     const info = locked ? lockInfo(sv, vn) : null;
     region('lock', JSON.stringify(info), () => (info ? lockHtml(info) : ''));
     // behind the lock nothing takes a tap, a key or the focus
@@ -647,11 +719,6 @@ export function render(root, { deck: firstDeck, navigate }) {
     clearTimeout(armed.timer);
     armed = null;
   }
-  const everyoneReady = (sv) => {
-    const online = sv.players.filter((p) => p.playing && p.online);
-    return online.length > 0 && online.every((p) => p.answered);
-  };
-
   /** A removal that waits for "Toch niet" happens now (another action, or leaving the screen). */
   function flushRemoval() {
     if (!removal) return;
@@ -1187,7 +1254,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   function wonCta(sv) {
     return `<div class="sticky-cta host-won-cta">
       <button class="btn btn-primary btn-xl" type="button" data-action="again" data-testid="room-again">${icons.restart}<span>${sv.game.kind === 'quiz' ? 'Nog een quiz' : 'Nog een potje'}</span></button>
-      <button class="btn btn-ghost" type="button" data-action="lobby" data-testid="room-to-lobby">${icons.users}<span>Ander spel kiezen</span></button>
+      <button class="btn btn-ghost" type="button" data-action="lobby" data-testid="room-to-lobby">${icons.users}<span>${sv.game.kind === 'disco' && session.hostView()?.game?.mine ? 'Naar de lobby' : 'Ander spel kiezen'}</span></button>
     </div>`;
   }
 
@@ -1195,7 +1262,7 @@ export function render(root, { deck: firstDeck, navigate }) {
    * The next round, from a tap or a thrown disco ball: called inside that gesture (audio).
    * False = not started (the "nog geen fiche" question came first, or it failed).
    */
-  function nextRound() {
+  function nextRound({ ask = true } = {}) {
     let started = false;
     const go = () => {
       flushRemoval();
@@ -1204,7 +1271,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       guard(() => { session.next(); started = true; });
       window.scrollTo(0, 0);
     };
-    if (inDisco()) goOnChecked(go); else go();
+    if (inDisco() && ask) goOnChecked(go); else go();
     return started;
   }
 
@@ -1213,12 +1280,12 @@ export function render(root, { deck: firstDeck, navigate }) {
     root,
     // the button says what may happen; everything that keeps a tap off keeps a swipe off too
     canStart: () => !!session?.room && inDisco() && session.room.phase === 'revealed' && leads()
-      && !locked && !menuOpen && !sheetOpen && !confirming && !dockGuard.locked()
+      && !locked && !menuOpen && !sheetOpen && !confirming && !dockGuard.locked() && !playScreen.busy
       && !!root.querySelector('[data-testid="room-next"][data-state="spin"]'),
     round: () => session?.room?.game?.round,
     categories: () => catsOf(spectator()?.game?.disco?.cats),
-    stage: () => stage,
-    onStart: nextRound,
+    stage: () => (playScreen.on ? playScreen.stage : stage),
+    onStart: () => nextRound(),
   });
 
   // ---------- events ----------
@@ -1228,6 +1295,7 @@ export function render(root, { deck: firstDeck, navigate }) {
 
   function onClick(e) {
     if (lobby.onClick(e)) return;
+    if (playScreen.on && playScreen.onClick(e, { closeMenu: () => closeMenu({ focus: false }) })) return;
     const pick = e.target.closest('[data-action="quiz-pick"]');
     if (pick && root.contains(pick)) {
       const g = session.room?.game;
@@ -1251,6 +1319,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     const act = a.dataset.action;
     if (act.startsWith('pv-')) return; // the hidden player handles these
     switch (act) {
+      case 'progress-toggle': progressOpen = !a.parentElement.open; break;
       case 'share': sheetOpen = true; draw(); break;
       case 'menu': openMenu(); break;
       case 'menu-close':
@@ -1283,6 +1352,16 @@ export function render(root, { deck: firstDeck, navigate }) {
       }
       case 'host-joker-keep': guard(() => session.keepJoker()); vibrate(15); break;
       case 'disco-wait-go': goOnNow(); break;
+      // playing along: no dialog, the strip offers both ways on
+      case 'hp-go-now': nextRound({ ask: false }); break;
+      case 'hp-wait': {
+        const round = session.room.game.round;
+        waiting = { go: () => nextRound({ ask: false }), kind: 'next', round, until: 0, timer: 0 };
+        startedHere = true;
+        player.unlock(); // inside the tap: the next song may start by itself
+        draw();
+        break;
+      }
       case 'disco-wait-stop': stopWaiting(); draw(); break;
       case 'sheet-close':
         if (a.classList.contains('sheet-backdrop') && e.target !== a) return;
@@ -1414,13 +1493,14 @@ export function render(root, { deck: firstDeck, navigate }) {
     if (!avatarOpen && lobby.onKey(e)) return;
     if (e.key === 'Escape' && sheetOpen) { sheetOpen = false; draw(); }
     if (e.key === 'Escape' && avatarOpen) { avatarOpen = false; draw(); }
+    if (playScreen.on) { playScreen.onKeyDown(e); return; }
     if (inDisco()) dctl.onKeyDown(e); else ctl.onKeyDown(e);
   }
 
   root.addEventListener('click', onClick);
   root.addEventListener('change', onChange);
   root.addEventListener('submit', onSubmit);
-  const onInput = (e) => (inDisco() ? dctl.onInput(e) : ctl.onInput(e));
+  const onInput = (e) => (playScreen.on ? playScreen.onInput(e) : inDisco() ? dctl.onInput(e) : ctl.onInput(e));
   root.addEventListener('input', onInput);
   root.addEventListener('keydown', onKey);
   const onBodyKey = (e) => { if ((menuOpen || locked || lobby.current) && !root.contains(e.target)) onKey(e); };
@@ -1497,9 +1577,10 @@ export function render(root, { deck: firstDeck, navigate }) {
     offPlaylists();
     offReact?.();
     hostFloats.destroy();
-    document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host');
+    document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host', 'tt-host-play');
     swipe.destroy();
     lobby.destroy();
+    playScreen.destroy();
     stage?.destroy();
     if (unmountPv) unmountPv();
     music?.destroy(); // the user's Spotify volume back, the fragment at full volume
