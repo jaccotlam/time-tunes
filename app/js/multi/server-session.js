@@ -20,7 +20,7 @@ import { HOST_ID_KEY, MULTI_SEED_KEY } from './host-session.js';
 import { getClientId, getLinks, getSettings, isConnected, subscribe as onSpotify } from '../spotify.js';
 import { isAvatar, isReaction, REACT_GAP_MS } from './party.js';
 import { UNDO_GRACE_MS } from './undo.js';
-import { LINKS_FEATURE } from './server-protocol.js';
+import { LINKS_FEATURE, WATCH_FEATURE } from './server-protocol.js';
 
 /**
  * What the spelleider's phone tells the room about Spotify: its links (spotify-links.js; a
@@ -395,7 +395,9 @@ function createLink({ role, code: initialCode, hooks }) {
       if (ws !== w) return;
       lastMsg = Date.now();
       log('ws open');
-      w.send(JSON.stringify(hooks.hello(code)));
+      const hello = hooks.hello(code);
+      if (role !== 'screen' && globalThis.document?.visibilityState === 'hidden') hello.hidden = true;
+      w.send(JSON.stringify(hello));
       clearInterval(pingTimer);
       pingTimer = setInterval(() => { if (ws === w && w.readyState === 1) { try { w.send(PING_TEXT); } catch { /* ignore */ } } }, CLIENT_PING_MS);
     };
@@ -441,6 +443,14 @@ function createLink({ role, code: initialCode, hooks }) {
     if (status === 'online' && ws && Date.now() - lastMsg > STALE_MS) { log('stil: opnieuw verbinden'); closeWs(); hooks.onClose?.(); attempt = 0; run(); }
   }, 2000);
 
+  // the spelleider may get a notice about players who keep leaving during a song (server
+  // feature 'watch'): say when this app goes to the background and when it is back
+  const tellVisibility = () => {
+    if (!features.includes(WATCH_FEATURE) || !welcomed || ws?.readyState !== 1) return;
+    try { ws.send(JSON.stringify({ t: 'app', hidden: globalThis.document.visibilityState === 'hidden' })); } catch { /* closing */ }
+  };
+  if (role !== 'screen') globalThis.document?.addEventListener?.('visibilitychange', tellVisibility);
+
   const api = {
     diag,
     get code() { return code; },
@@ -463,6 +473,7 @@ function createLink({ role, code: initialCode, hooks }) {
     },
     stop(final = 'closed') {
       destroyed = true;
+      globalThis.document?.removeEventListener?.('visibilitychange', tellVisibility);
       clearTimeout(timer);
       clearInterval(watchdog);
       closeWs();
@@ -880,6 +891,10 @@ export function createServerHostSession() {
     /** The last (at most 30) reactions that arrived here, oldest first. */
     get reactions() { return reactions.list; },
     supports: (f) => !!link?.supports(f),
+    /** "Opvallende activiteit" (server/watch.mjs), only while leading: { players } or null. */
+    watchInfo() { return st?.lead?.watch || null; },
+    /** { seen: { playerId: n } } (notice read) or { pid, mute }. False when not sent. */
+    watch(msg) { return !!link?.supports(WATCH_FEATURE) && !!link.send({ ...msg, t: 'watch' }); },
     /** Discobingo: Goed (ok true) or Fout on a player's answer (a doubt, or a flip). */
     judge(pid, ok) { send({ t: 'judge', pid, ok: !!ok }); },
     reveal() { send({ t: 'reveal', ...shownRound() }); },

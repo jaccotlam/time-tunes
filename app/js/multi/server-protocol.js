@@ -94,6 +94,13 @@
 //   ignores the hello fields and would refuse the two new messages ('bad'), so a phone sends
 //   them only when the feature is listed; an older phone simply sees spotifyClientId.
 //
+// "Opvallende activiteit" (optional addition within version 6; /health `features` lists 'watch'):
+//   app {hidden}: this phone's app went to the background or came back; hello may carry
+//   `hidden: true` (connecting from the background). Only the leader's state has `lead.watch`
+//   {players: [{id, name, muted, due, rounds: [{round, away, after}]}]} (server/watch.mjs), and
+//   the leader may send watch {seen: {id: n}} (notice read) or watch {pid, mute}. A new app
+//   must not send app / watch to a server without the feature: that one answers 'bad'.
+//
 // Version 2 (November 2026): the Quiz (settings questions/qtype/think, playing, the quiz part of
 // the view). Version 3 (November 2026): "Mix van de groep" (mix-add, mix-clear, settings.music,
 // start.play, meta.mix). Version 4 (November 2026): Discobingo (game 'disco', settings.win, stamp,
@@ -117,7 +124,9 @@ export const LINKS_FEATURE = 'links';
 export const AUTOPLAY_FEATURE = 'autoplay';
 /** Going back a step (undo {id}), `round` on the leader's moves and "Wacht" after the reveal (see above). */
 export const UNDO_FEATURE = 'undo';
-export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE, AUTOPLAY_FEATURE, UNDO_FEATURE];
+/** "Opvallende activiteit" (server/watch.mjs): the phones say when the app is hidden (see above). */
+export const WATCH_FEATURE = 'watch';
+export const SERVER_FEATURES = ['screen', 'party', MIX_LISTS_FEATURE, LINKS_FEATURE, AUTOPLAY_FEATURE, UNDO_FEATURE, WATCH_FEATURE];
 /** How the leader's phone plays the music (meta.play): a guest's phone needs a fragment for every song only with 'preview'. */
 export const PLAY_SOURCES = ['spotify', 'preview'];
 /**
@@ -138,9 +147,9 @@ export const CLIENT_PING_MS = 10000;
 /** Nothing heard for this long: the connection is dead. */
 export const STALE_MS = 25000;
 
-const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'close', 'lead', 'playing', 'mix-add', 'mix-clear', 'stamp', 'judge', 'avatar', 'react', 'hold', 'continue', 'finish', 'links', 'link', 'undo'];
+const CLIENT_TYPES = ['hello', 'answer', 'withdraw', 'leave', 'settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'close', 'lead', 'playing', 'mix-add', 'mix-clear', 'stamp', 'judge', 'avatar', 'react', 'hold', 'continue', 'finish', 'links', 'link', 'undo', 'app', 'watch'];
 const SERVER_TYPES = ['welcome', 'state', 'error', 'backup', 'react', 'note'];
-export const LEADER_TYPES = ['settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'playing', 'judge', 'hold', 'continue', 'finish', 'undo'];
+export const LEADER_TYPES = ['settings', 'start', 'reveal', 'override', 'next', 'lobby', 'remove', 'playing', 'judge', 'hold', 'continue', 'finish', 'undo', 'watch'];
 
 export const ID_RE = /^[A-Za-z0-9_-]{4,40}$/;
 export const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;

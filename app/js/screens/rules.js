@@ -64,6 +64,7 @@ export function render(root) {
           <li>Per nummer antwoordt iedereen tegelijk op zijn eigen kaart of tijdlijn en zet zijn antwoord vast. Wijzigen mag tot de onthulling.</li>
           <li>De spelleider onthult. De app controleert alle antwoorden; bij een getypte artiest of titel tellen kleine typefouten niet, en bij twijfel draait de spelleider het oordeel met één tik om.</li>
           <li>Halen meerdere spelers in dezelfde ronde een volle rij of het doel, dan delen ze de winst. Wie later instapt, begint zo ver als wie het verst achter ligt.</li>
+          <li>De spelleider krijgt een seintje als iemand tijdens een nummer meerdere keren de app verlaat en daarna snel goed antwoordt.</li>
         </ol>
       </section>
 

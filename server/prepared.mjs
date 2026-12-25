@@ -80,6 +80,8 @@ export function resetPrepared(hub, code = 'closed', message = 'De spelleider hee
   const next = { ...s, lastActive: t, leaderId: s.ownerId, leaderAwaySince: t, members: { [s.ownerId]: owner }, room, mix: {}, away: {}, linkUse: {}, played: { n: 0, keys: {} } };
   delete next.restoredAt;
   delete next.leadPlay;
+  delete next.watch;
+  delete next.gone;
   hub.state = next;
   hub.undo = null;
   hub.mixVersion++;

@@ -1,0 +1,38 @@
+/* "Opvallende activiteit" (screens/host-alerts.js): the notice, and the overview from the menu.
+   The same look as the spelleider's panels (host-play.css); no entrance animation. */
+.ha-wrap { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; padding: calc(var(--safe-t) + 16px) 16px calc(var(--safe-b) + 16px); background: rgba(8, 3, 14, .78); }
+.ha-box { display: flex; flex-direction: column; gap: 12px; width: min(100%, 420px); max-height: 100%; min-height: 0; padding: 18px 16px 16px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow); }
+.ha-box h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.25rem; }
+.ha-box h2 .ico { flex: none; width: 26px; height: 26px; color: var(--mustard); }
+.ha-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.ha-body p { margin: 0 0 10px; line-height: 1.45; }
+.ha-body p:last-child { margin-bottom: 0; }
+.ha-body .ha-small { color: var(--muted); font-size: .88rem; }
+.ha-actions { display: flex; flex-direction: column; gap: 8px; flex: none; max-height: 45%; overflow-y: auto; }
+.ha-actions .btn { flex: none; width: 100%; min-height: 50px; line-height: 1.25; }
+
+/* the overview: a sheet from below */
+.ha-wrap.is-overview { align-items: flex-end; padding: calc(var(--safe-t) + 40px) 0 0; }
+.is-overview .ha-box { width: min(100%, 520px); padding-bottom: calc(var(--safe-b) + 16px); border-bottom: 0; border-radius: 26px 26px 0 0; }
+.ha-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+.ha-list, .ha-rounds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ha-list { gap: 10px; margin-top: 12px; }
+.ha-list > li { padding: 12px 14px; border-radius: 16px; background: var(--surface); }
+.ha-player { display: flex; justify-content: space-between; gap: 10px; font-size: 1.05rem; }
+.ha-player b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ha-player span { flex: none; color: var(--mustard); font-weight: 800; }
+.ha-rounds { gap: 4px; margin: 8px 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.ha-rounds li { display: grid; grid-template-columns: 1.1fr 1fr 1.5fr; gap: 8px; }
+.ha-rounds li span:not(:first-child) { color: var(--muted); text-align: right; white-space: nowrap; }
+.ha-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding-top: 4px; border-top: 1px solid var(--line); font-weight: 700; cursor: pointer; }
+.ha-switch input { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .18); cursor: pointer; }
+.ha-switch input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform .15s; }
+.ha-switch input:checked { background: var(--teal); }
+.ha-switch input:checked::after { transform: translateX(18px); }
+@media (min-width: 700px) {
+  .ha-wrap.is-overview { align-items: center; padding: 24px 16px; }
+  .is-overview .ha-box { border-bottom: 1px solid var(--line); border-radius: 26px; }
+}
+
+.ha-menu .host-menu-item span { flex: 1; }
+.ha-count { flex: none; min-width: 26px; padding: 2px 8px; border-radius: 999px; background: var(--mustard); color: var(--ink); font-style: normal; font-weight: 800; text-align: center; }

@@ -5,7 +5,7 @@
 // cross-origin and are never cached here; the same goes for Spotify
 // (api.spotify.com, accounts.spotify.com).
 // Bump VERSION when the list below changes; old caches are removed on activate.
-const VERSION = 'v3-20';
+const VERSION = 'v3-21';
 const CACHE = `timetunesr-shell-${VERSION}`;
 const SHELL = [
   './',
@@ -72,6 +72,8 @@ const SHELL = [
   'js/screens/host-play-screen.js',
   'js/screens/host-phone.js',
   'css/host-play.css',
+  'js/screens/host-alerts.js',
+  'css/host-alerts.css',
   'js/screens/race.js',
   'css/race.css',
   'js/multi/undo.js',

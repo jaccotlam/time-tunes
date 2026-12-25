@@ -35,6 +35,7 @@ import {
   bingoStopHtml, chipSummary, confirmGoOn, autoTimerHtml, tickAutoTimers, stagesHtml, withLate, lateText, namesText,
 } from './room-disco.js';
 import { createSwipeSpin } from './swipe-spin.js';
+import { createHostAlerts } from './host-alerts.js';
 import { createPlayScreen } from './host-play-screen.js';
 import { stripHtml, everyoneReady } from './host-play.js';
 import {
@@ -1566,6 +1567,7 @@ export function render(root, { deck: firstDeck, navigate }) {
   if (deck?.kind === 'playlist') enrich.prioritise(deck.id);
 
   window.__ttHost = { get session() { return session; }, get cards() { return cards; } };
+  const alerts = createHostAlerts({ root, getSession: () => session }); // "opvallende activiteit"
 
   return () => {
     root.removeEventListener('click', onClick);
@@ -1577,6 +1579,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     document.removeEventListener('visibilitychange', onVisible);
     window.removeEventListener('pagehide', flushRemoval);
     flushRemoval(); // leaving the screen: "Toch niet" is gone, so it happens now
+    alerts.destroy();
     hold.destroy();
     stopWaiting();
     dockGuard.destroy();
