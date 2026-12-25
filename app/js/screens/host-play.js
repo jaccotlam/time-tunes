@@ -1,6 +1,7 @@
-// The spelleider who plays Discobingo along: the player's screen (disco-phone.js) with one
-// strip under it. This file says which step the round is in and builds the strip and its two
-// panels (players, regie); room-host.js holds the state and does the actions.
+// The spelleider who plays along: a player's screen (disco-phone.js for Discobingo,
+// host-phone.js for Quiz, Bingo and Tijdlijn) with one strip under it. This file says which
+// step the round is in and builds the strip and its panels (players, regie, mix); room-host.js
+// holds the state and does the actions.
 import { withLate, chipSummary, chipWord, namesText, regieHtml, discoProgressHtml, stagesHtml, nextButtonHtml } from './room-disco.js';
 import { avatarHtml } from './party-ui.js';
 import { icons, esc } from '../ui.js';
@@ -29,8 +30,17 @@ export function everyoneReady(sv) {
  *
  * "choose" also comes during answering: a chip from an earlier round. Only `ready` and `others`
  * offer to reveal and only `waitChoose`, `next` and `bingo` to go on.
+ *
+ * Quiz, Bingo and Tijdlijn only know answer | others | ready and next. `editing`: another
+ * square or place is picked than the one sent, so it has to be sent first.
  */
 export function hostStep({ hv, sv, landed = true, editing = false, waiting = false }) {
+  if (hv.game.kind !== 'disco') {
+    if (hv.phase !== 'answering') return 'next';
+    const sent = hv.game.kind === 'quiz' ? hv.game.quiz.choice != null : !!hv.game.answer;
+    if (!sent || editing) return 'answer';
+    return everyoneReady(sv) ? 'ready' : 'others';
+  }
   const late = withLate(hv) !== hv;
   const d = hv.game.disco;
   if (hv.phase === 'answering') {
@@ -65,9 +75,9 @@ function faces(sv) {
   if (sv.phase === 'answering') {
     return sv.players.filter((p) => p.playing).map((p) => ({ ...p, state: !p.online ? 'away' : p.answered ? 'done' : 'busy' }));
   }
-  const chips = new Map((sv.game.disco.chips || []).map((c) => [c.name, c]));
+  const chips = new Map((sv.game.disco?.chips || []).map((c) => [c.name, c]));
   return (sv.game.reveal?.results || []).map((r) => {
-    const verdict = r.none || r.pass ? 'none' : r.verdict || (r.correct ? 'right' : 'wrong');
+    const verdict = r.none || r.pass ? 'none' : r.verdict || (r.doubt && !r.overridden ? 'doubt' : r.correct ? 'right' : 'wrong');
     return { ...r, state: chips.get(r.name)?.state === 'choosing' ? 'choosing' : verdict };
   });
 }
@@ -117,15 +127,25 @@ function doubtHtml(sv) {
 
 const line = (left, right = '') => `<div class="hp-line">${left}${right}</div>`;
 
+/** Bingo / Tijdlijn: typed answers the machine was not sure of (and the leader did not turn). */
+function doubtNoteHtml(sv) {
+  const open = (sv.game.reveal?.results || []).filter((r) => r.doubt && !r.overridden);
+  if (!open.length) return '';
+  const [r] = open;
+  const more = open.length > 1 ? ` (en nog ${open.length - 1})` : '';
+  return `<button type="button" class="hp-doubtline" data-action="hp-panel" data-panel="regie" data-testid="host-doubt-note" aria-haspopup="dialog">
+    <span><b>Twijfel:</b> ${esc(r.name)}, ${esc(r.label)}${more}. Telt nu als ${r.correct ? 'goed' : 'fout'}.</span><b class="hp-doubtline-go">Regie</b></button>`;
+}
+
 /**
  * The strip of a step. ctx: { hv, sv, armed (the label of the second tap, or ''), drain (its
  * bar), waiting (the line "Nog bezig: …", for the step others), waitHtml (step wait), left
- * (songs left), settings, now, autoPlay, canHold }. The main button is always the last thing,
- * so it never moves.
+ * (songs left), settings, now, autoPlay, canHold, nextHtml (Quiz, Bingo, Tijdlijn: the button
+ * to the next song) }. The main button is always the last thing, so it never moves.
  */
 export function stripHtml(step, ctx) {
   const { hv, sv } = ctx;
-  const d = sv.game.disco;
+  const d = sv.game.disco || {};
   if (step === 'spin') return '';
   if (step === 'answer') {
     const here = sv.players.filter((p) => p.playing && p.online);
@@ -157,6 +177,9 @@ export function stripHtml(step, ctx) {
       <p class="hp-note" data-testid="host-choosing">${esc(choosingText(d))}${last ? '. Nu door: hun fiches worden automatisch gelegd.' : ''}</p>
       <button class="btn btn-primary btn-xl hp-main hp-wait" type="button" data-action="hp-wait" data-testid="room-wait-all"><span>Door zodra iedereen klaar is</span></button>`;
   }
+  if (sv.game.kind !== 'disco') {
+    return `${doubtNoteHtml(sv)}${line(facesHtml(sv, { panel: 'regie', label: sv.game.kind === 'quiz' ? 'Stand' : 'Regie' }))}${ctx.nextHtml}`;
+  }
   // next and bingo: the buttons of the ordinary spelleider screen
   const view = { ...sv, settings: ctx.settings };
   // (who has bingo is on the screen above)
@@ -175,10 +198,13 @@ const panelShell = (name, title, body, foot = '') => `<div class="hp-panel-wrap"
   </section>
 </div>`;
 
-/** "players": who is busy, and "Nu onthullen". "regie": verdicts, chips and everybody's progress. */
-export function panelHtml(name, { sv, armed = '', drain = '' }) {
+/** "players": who is busy, and "Nu onthullen". "regie": verdicts, stand, progress. "mix". */
+export function panelHtml(name, { sv, armed = '', drain = '', mix = null, regie = '' }) {
+  if (name === 'mix') return mix == null ? '' : panelShell(name, 'Mix van de groep', mix);
   if (name === 'regie') {
     if (sv.phase !== 'revealed') return '';
+    // Quiz, Bingo, Tijdlijn: built from room-ui.js by host-play-screen.js
+    if (sv.game.kind !== 'disco') return panelShell(name, sv.game.kind === 'quiz' ? 'Stand' : 'Regie en stand', regie);
     return panelShell(name, 'Regie en stand', `${stagesHtml(sv.game.disco)}${regieHtml(sv)}<h3 class="room-h">Voortgang</h3>${discoProgressHtml(sv)}`);
   }
   const late = new Set(sv.game.disco?.lateIds || []);

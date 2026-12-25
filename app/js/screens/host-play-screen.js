@@ -1,12 +1,13 @@
-// The DOM side of the spelleider who plays along (room-host.js): the player's screen of
-// disco-phone.js embedded, the panel that is open, play/pause in the bar, the warning when the
+// The DOM side of the spelleider who plays along (room-host.js): a player's screen embedded
+// (disco-phone.js or host-phone.js), the panel that is open, play/pause in the bar, the warning when the
 // music does not play and the music player inside the menu. Which step it is and what the
 // strip shows: host-play.js.
 import * as player from '../player.js';
 import { createDiscoPhone } from './disco-phone.js';
+import { createTablePhone } from './host-phone.js';
 import { playerViewHtml, mountPlayerView } from './playerview.js';
 import { hostStep, panelHtml, toolsHtml, musicWarningHtml } from './host-play.js';
-import { patch } from './room-ui.js';
+import { patch, roundResultsHtml, standingsHtml, quizRankingHtml } from './room-ui.js';
 import { icons, vibrate } from '../ui.js';
 import { menuIcon } from './host-dock.js';
 
@@ -17,11 +18,20 @@ const PENDING_MS = 4000;
 /** The viewport lost this much height: the keyboard is open. */
 const KEYBOARD_PX = 150;
 
+/** The regie panel of Quiz, Bingo and Tijdlijn: verdicts (Toch goed / Toch fout) and the stand. */
+function tableRegieHtml(sv) {
+  if (!sv.game.reveal) return '';
+  if (sv.game.kind === 'quiz') return `${quizRankingHtml(sv)}<h3 class="room-h">Deze vraag</h3>${roundResultsHtml(sv)}`;
+  return `${roundResultsHtml(sv, { host: true })}<p class="muted small">Twijfel bij een getypte artiest of titel? Tik op <em>Toch goed</em> of <em>Toch fout</em>.</p>
+    <h3 class="room-h">Tussenstand</h3>${standingsHtml(sv)}`;
+}
+
 /**
  * getSession(): the host session; redraw(); onLand(); flick(round): the swipe of the ball;
- * mixHtml(); guard(fn): run an action, a refusal becomes a toast; lockTap(ms): the tap guard.
+ * mixHtml(); guard(fn): run an action, a refusal becomes a toast; lockTap(ms): the tap guard;
+ * ctl (the answer form of Bingo and Tijdlijn) and sending(): a quiz answer is on its way.
  */
-export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixHtml, guard, lockTap, big = false }) {
+export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixHtml, guard, lockTap, ctl, sending, big = false }) {
   let dp = null;
   let section = null;
   let unmountPv = null;
@@ -34,6 +44,7 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
   let pending = null; // { round, answer, at }
   let tallest = 0;
   let answering = false;
+  let disco = true;
 
   const viewport = () => window.visualViewport?.height || window.innerHeight;
   function typing() {
@@ -46,7 +57,13 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
   window.visualViewport?.addEventListener('resize', typing);
   window.addEventListener('resize', typing);
 
-  const phone = () => createDiscoPhone({
+  const tablePhone = () => createTablePhone({
+    getView: () => getSession()?.hostView() || null,
+    ctl,
+    sending,
+    serverNow: () => getSession()?.serverNow?.() ?? Date.now(),
+  });
+  const discoPhone = () => createDiscoPhone({
     getSession: () => {
       const s = getSession();
       const view = s?.hostView() || null;
@@ -104,10 +121,11 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
     /** A panel or a sheet lies over the screen. */
     get busy() { return !!panel || !!dp?.sheet; },
 
-    /** Build the screen in `root`. */
-    mount(code) {
+    /** Build the screen in `root` for a game of `kind`. */
+    mount(code, kind) {
       api.unmount();
-      dp = phone();
+      disco = kind === 'disco';
+      dp = disco ? discoPhone() : tablePhone();
       root.innerHTML = dp.html(code, {
         tools: toolsHtml(menuIcon),
         // the strip has its own place; the music player waits out of sight (its Spotify device sheet shows)
@@ -157,7 +175,9 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
     /** The open panel (kept, with its scroll, while the server sends news). */
     drawPanel(el, ctx) {
       const at = el.querySelector('.hp-panel-body')?.scrollTop || 0;
-      if (patch(el, panel ? panelHtml(panel, ctx) : '') && at) {
+      if (patch(el, panel ? panelHtml(panel, {
+        ...ctx, mix: panel === 'mix' ? mixHtml() : null, regie: panel === 'regie' && !disco ? tableRegieHtml(ctx.sv) : '',
+      }) : '') && at) {
         const body = el.querySelector('.hp-panel-body');
         if (body) body.scrollTop = at;
       }
@@ -168,7 +188,7 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
       const item = (page, testid, label) => `<li><button type="button" class="host-menu-item" data-action="hp-sheet" data-page="${page}" data-testid="${testid}">${page === 'mix' ? icons.users : page === 'stand' ? icons.trophy : icons.music}<span><b>${label}</b></span></button></li>`;
       return `<div class="hp-menu-music" data-slot="music"></div>
         ${autoPlay == null ? '' : `<label class="host-auto hp-menu-auto"><span>Automodus</span><input type="checkbox" role="switch" name="autoPlay" aria-label="Automodus" ${autoPlay ? 'checked' : ''} data-testid="disco-autoplay"></label>`}
-        <ul class="hp-menu-pages">${item('card', 'host-menu-card', 'Mijn kaart')}${item('stand', 'host-menu-stand', 'Stand')}${mixHtml() != null ? item('mix', 'host-menu-mix', 'Mix van de groep') : ''}</ul>`;
+        <ul class="hp-menu-pages">${disco ? `${item('card', 'host-menu-card', 'Mijn kaart')}${item('stand', 'host-menu-stand', 'Stand')}` : ''}${mixHtml() != null ? item('mix', 'host-menu-mix', 'Mix van de groep') : ''}</ul>`;
     },
     /** Before the menu is drawn again: the player out of it; after: back in. */
     parkMusic() { const m = section?.querySelector('.hp-music'); if (m) section.querySelector('.hp-park').appendChild(m); },
@@ -202,7 +222,9 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
           return true;
         case 'hp-sheet':
           closeMenu();
-          dp.openSheet(a.dataset.page);
+          // (Quiz, Bingo and Tijdlijn have only the mix here, in a panel of its own)
+          if (disco) dp.openSheet(a.dataset.page);
+          else { panel = a.dataset.page; redraw(); }
           return true;
         default: {
           const handled = dp.onClick(e);
@@ -212,7 +234,11 @@ export function createPlayScreen({ root, getSession, redraw, onLand, flick, mixH
         }
       }
     },
-    onInput(e) { dp?.onInput(e); },
+    onInput(e) {
+      dp?.onInput(e);
+      // another text than the one sent: the strip must drop "Onthul" at once
+      if (dp && !disco) redraw();
+    },
     onKeyDown(e) {
       if (panel) {
         if (e.key === 'Escape') closePanel({ focus: true });

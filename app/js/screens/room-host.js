@@ -247,7 +247,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     navigate(code ? `#/kamer/${code}` : '#/kamer');
   }
 
-  // ---------- Discobingo, playing along: the player's screen with the spelleider's strip ----------
+  // ---------- playing along: a player's screen with the spelleider's strip ----------
   const playScreen = createPlayScreen({
     root,
     getSession: () => session,
@@ -257,23 +257,34 @@ export function render(root, { deck: firstDeck, navigate }) {
     mixHtml: () => (ms ? mixBlockHtml(ms, session.meta, { inGame: true, music: session.room.settings.music, leader: true, gameLabel: gameName(session.room.settings.game) }) : null),
     guard: (fn) => guard(fn),
     lockTap: (t) => dockGuard.lock(t),
+    ctl,
+    sending: () => quizSending != null,
     big: wide(),
   });
-  /** A round of Discobingo on the phone that leads, with an own card. */
-  const playsAlong = (vn) => ROUND_PHASES.has(vn) && inDisco() && leads() && !!session.hostView()?.game?.mine;
+  /** A round on the phone that leads, with an own card (or an own part in the quiz). */
+  const playsAlong = (vn) => ROUND_PHASES.has(vn) && leads() && !!session.hostView()?.game?.mine;
+  /** The own quiz answer has arrived (or its question is over). */
+  function syncQuizSending(hv) {
+    if (quizSending != null && (hv?.game?.quiz?.choice != null || hv?.game?.round !== quizSending)) quizSending = null;
+  }
 
   function drawPlay(vn) {
     const r = session.room;
-    const sv = spectator();
+    const kind = r.game.kind;
     const m = session.meta;
+    ctl.sync();
+    syncQuizSending(session.hostView());
     const banner = `${playScreen.draw()}${serverStatusHtml()}`;
     region('status', banner, () => banner);
     syncAudio();
+    if (kind === 'quiz') reportPlaying();
     region('sheet', JSON.stringify([sheetOpen, r.code, m?.screens || 0]), () => (sheetOpen ? sheetHtml(r.code) : ''));
     ensureMix();
+    // Bingo and Tijdlijn: the verdicts that may be turned, for the strip and the regie
+    const sv = vn === 'revealed' && (kind === 'bingo' || kind === 'timeline') ? hostResults(spectator()) : spectator();
     const step = playScreen.step(!!waiting);
     // the main button: locked for a moment whenever it starts to do something else
-    const disco = sv.game.disco;
+    const disco = sv.game.disco || {};
     dockGuard.update(`${step}|${r.game.round}|${disco.bingo?.win || ''}`, step === 'bingo' ? SETTLE_BINGO_MS : SETTLE_MS);
     const online = sv.players.filter((p) => p.playing && p.online);
     const secondTap = armed && !everyoneReady(sv) ? armedText(online) : '';
@@ -281,14 +292,15 @@ export function render(root, { deck: firstDeck, navigate }) {
     const ctx = () => ({
       hv: session.hostView(), sv, armed: secondTap, drain, waiting: waitingHtml(online, disco.lateIds), waitHtml: step === 'wait' ? waitCta(sv) : '',
       left: left(r.game), settings: r.settings, now: serverNow(), autoPlay: canAutoPlay(), canHold: canUndo(),
+      nextHtml: step === 'next' && kind !== 'disco' ? nextCta() : '',
     });
-    dock([step, sv.players, sv.game.disco, sv.game.reveal?.results, secondTap, left(r.game), r.settings.autoPlay, canAutoPlay(), canUndo(), waiting && [secondsLeft(), waiting.kind]], () => stripHtml(step, ctx()));
+    dock([step, sv.players, sv.game.disco, sv.game.reveal?.results, sv.game.roundWinners, sv.game.quiz?.reveal?.last, secondTap, left(r.game), r.settings.autoPlay, canAutoPlay(), canUndo(), waiting && [secondsLeft(), waiting.kind]], () => stripHtml(step, ctx()));
     regions.cta.dataset.step = step;
     playScreen.drawPanel(regions.panel, { sv, armed: secondTap, drain });
     // the buttons that judge (and what shifts under them) settle after a change
     if (vn === 'revealed') {
       rowsGuard.apply(regions.cta, '[data-action="disco-judge"]');
-      rowsGuard.apply(regions.panel, '[data-action="disco-judge"]');
+      rowsGuard.apply(regions.panel, '[data-action="disco-judge"], [data-action="override"]');
     }
     dockGuard.apply(regions.panel, '[data-action="reveal"]');
     drawOverlays(sv, vn);
@@ -306,7 +318,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     for (const k of Object.keys(regions)) delete regions[k];
     document.body.classList.toggle('tt-host-play', along);
     if (along) {
-      playScreen.mount(session.room.code);
+      playScreen.mount(session.room.code, session.room.game.kind);
       document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host');
       for (const el of root.querySelectorAll('[data-region]')) { regions[el.dataset.region] = el; keys[el.dataset.region] = null; }
       return;
@@ -328,7 +340,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       revealed: `<div data-region="status"></div><div data-region="main"></div>
         <div class="place-player" data-region="pv">${playerViewHtml({ compact: true })}</div>
         <div data-region="own"></div><div data-region="players"></div><div data-region="mix"></div>`,
-      won: '<div data-region="status"></div><div data-region="main"></div><div data-region="players"></div><div data-region="mix"></div>',
+      won: '<div data-region="status"></div><div class="hp-end"><div data-region="main"></div><div data-region="players"></div><div data-region="mix"></div></div>',
     }[vn];
     const quiz = r?.game?.kind === 'quiz' && vn !== 'lobby';
     const disco = r?.game?.kind === 'disco' && vn !== 'lobby';
@@ -471,6 +483,8 @@ export function render(root, { deck: firstDeck, navigate }) {
     const along = !!session.room && playsAlong(vn);
     // playing along is one screen for the whole round: answering and revealed share it
     const screen = along ? 'play' : vn;
+    // Quiz, Bingo, Tijdlijn played along: the end is one screen too (Discobingo keeps its own)
+    document.body.classList.toggle('tt-host-end', vn === 'won' && kind !== 'disco' && leads() && !!session.hostView()?.game?.mine);
     if (screen !== viewName || kind !== drawnKind) { viewName = screen; drawnKind = kind; skeleton(vn, along); window.scrollTo(0, 0); }
     if (along) { drawPlay(vn); return; }
     const landed = syncStage(vn);
@@ -530,7 +544,7 @@ export function render(root, { deck: firstDeck, navigate }) {
       region('quiz', JSON.stringify([sv.game.round, q.options, q.deadline, q.answered, q.playing]), () => quizQuestionHtml(sv, { serverNow: now }));
       const hv = session.hostView();
       const hq = hv?.game?.quiz;
-      if (quizSending != null && (hq?.choice != null || hv?.game?.round !== quizSending)) quizSending = null;
+      syncQuizSending(hv);
       region('own', JSON.stringify([hv?.game?.round, hq?.choice, !!hq?.deadline, quizLeft(hq, now) > 0, !!hv?.game?.mine, quizSending]), () => (hv ? `<section class="host-own" data-testid="host-own"><h2 class="room-h">Jouw antwoord, ${esc(hv.you.name)}</h2>${quizQuestionHtml(hv, { selectable: true, serverNow: now, sending: quizSending != null, testid: 'quiz-own-question', own: true })}</section>` : ''));
       dock([sv.players, armed?.round], () => revealCta(sv));
       reportPlaying();
@@ -640,10 +654,11 @@ export function render(root, { deck: firstDeck, navigate }) {
     const inRound = ROUND_PHASES.has(vn);
     const close = closeExplain();
     const along = playScreen.on;
-    const menuKey = JSON.stringify([menuOpen, r.code, vn, leads(), menuOpen && sv.players, removal?.id, canUndo(), close.label, along && [r.settings.autoPlay, canAutoPlay()]]);
+    const autoRow = along && inDisco() && canAutoPlay();
+    const menuKey = JSON.stringify([menuOpen, r.code, vn, leads(), menuOpen && sv.players, removal?.id, canUndo(), close.label, along && [r.settings.autoPlay, autoRow]]);
     if (along && keys.menu !== menuKey) playScreen.parkMusic();
     region('menu', menuKey, () => (menuOpen ? menuHtml({
-      top: along ? playScreen.menuTop({ autoPlay: canAutoPlay() ? r.settings.autoPlay === true : null }) : '',
+      top: along ? playScreen.menuTop({ autoPlay: autoRow ? r.settings.autoPlay === true : null }) : '',
       code: r.code,
       share: vn !== 'lobby',
       lock: inRound,
@@ -1185,7 +1200,7 @@ export function render(root, { deck: firstDeck, navigate }) {
           ...sv.game.reveal,
           results: sv.game.reveal.results.map((x) => {
             const r = g.results[x.id];
-            return { ...x, canOverride: !!r && !r.none && !r.pass, doubt: !!r?.doubt, typed: !!r?.typed };
+            return { ...x, canOverride: !!r && !r.none && !r.pass, doubt: !!r?.doubt, typed: !!r?.typed, overridden: !!r?.overridden };
           }),
         },
       },
@@ -1577,7 +1592,7 @@ export function render(root, { deck: firstDeck, navigate }) {
     offPlaylists();
     offReact?.();
     hostFloats.destroy();
-    document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host', 'tt-host-play');
+    document.body.classList.remove('tt-quiz', 'tt-disco', 'tt-host', 'tt-host-play', 'tt-host-end');
     swipe.destroy();
     lobby.destroy();
     playScreen.destroy();

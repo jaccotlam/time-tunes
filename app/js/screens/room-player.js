@@ -14,7 +14,7 @@ import {
   patch, connBadge, playersHtml, standingsHtml, answerPanelHtml, answerController, myResultHtml, songHtml,
   roundResultsHtml, winnerHtml, confettiHtml, viewBingoCard, viewTimeline, gameName,
   keepAwake, diagHtml, diagKey, diagVisible, leaderAwayHtml,
-  quizQuestionHtml, quizRevealHtml, quizPodiumHtml, quizLeft, tickQuizClocks,
+  quizQuestionHtml, quizRevealHtml, newCardIndex, quizPodiumHtml, quizLeft, tickQuizClocks,
 } from './room-ui.js';
 import { createDiscoPhone } from './disco-phone.js';
 import { codeFieldHtml, onCodeInput, caretToEnd, createJoinHero, lobbyWaitHtml, lobbyPlayersHtml } from './room-join.js';
@@ -399,8 +399,7 @@ export function render(root, { params, navigate }) {
       const r = g.reveal?.mine;
       return viewBingoCard(v, { highlight: r && !r.none && !r.pass ? r.index : null });
     }
-    const song = g.reveal?.song;
-    const idx = song && g.reveal?.mine?.correct ? g.mine.timeline.findIndex((c) => c.year === song.year && c.title === song.title && c.artist === song.artist) : null;
+    const idx = newCardIndex(v);
     return `<details class="final-tl" ${g.mine.timeline.length <= 6 ? 'open' : ''}><summary>Jouw tijdlijn · ${g.mine.timeline.length} van ${g.goal}</summary>${viewTimeline(g.mine.timeline, { highlight: idx })}</details>`;
   }
 

@@ -1,6 +1,6 @@
-/* The spelleider who plays Discobingo along (host-play.js, host-play-screen.js): the player's
-   screen (disco-phone.css) with play/pause and the menu in the bar, one strip under it, and the
-   panels "Spelers" and "Regie". */
+/* The spelleider who plays along (host-play.js, host-play-screen.js): a player's screen
+   (disco-phone.css; host-phone.js for Quiz, Bingo and Tijdlijn) with play/pause and the menu in
+   the bar, one strip under it, and the panels "Spelers" and "Regie". */
 
 body.tt-host-play { overflow: hidden; }
 body.tt-host-play .toast { top: calc(var(--safe-t) + 60px); bottom: auto; }
@@ -126,6 +126,102 @@ body.tt-host-play .toast { top: calc(var(--safe-t) + 60px); bottom: auto; }
   .ph.is-host-play .hp-line { min-height: 46px; }
   .ph.is-host-play .hp-main, .ph.is-host-play [data-testid="room-next"] { min-height: 54px; }
 }
+
+/* ---------- Quiz, Bingo and Tijdlijn (host-phone.js): only the middle scrolls ---------- */
+.ph .tp { padding-bottom: 6px; gap: 8px; }
+.ph .tp > * { flex: none; margin-block: 0; }
+
+/* (a narrow phone: the label of the bar gives way, never the buttons) */
+.ph.is-table .ph-round { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 340px) { .ph.is-table .ph-bar { gap: 6px; padding-left: 10px; } }
+
+/* the question: four big answers that take the room there is */
+.ph .tp-quiz.is-answering > .quiz-q { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; padding: 0; border: 0; background: none; }
+.ph .tp-quiz .quiz-num, .ph .tp-quiz .quiz-answered { display: none; } /* the bar and the strip say it */
+.ph .tp-quiz .quiz-options:not(.is-show) { flex: 1; grid-template-columns: 1fr; grid-auto-rows: minmax(48px, 1fr); max-height: 440px; }
+.ph .tp-quiz .quiz-options:not(.is-show) .quiz-opt { min-height: 48px; font-size: 1.15rem; }
+.ph .tp-quiz .quiz-state { font-size: .92rem; }
+.ph .tp-quiz .quiz-prompt { font-size: 1.3rem; }
+
+/* after the question: the right answer first, then the own result and a short stand */
+.ph .tp-quiz > .quiz-reveal { order: -1; gap: 6px; padding: 10px 12px; }
+.ph .tp-quiz > .result-explain { margin-top: -4px; }
+.ph .tp-quiz > .room-h { margin-top: 2px; }
+.ph .tp-quiz .quiz-rank { gap: 4px; }
+.ph .tp-quiz .quiz-rank li { padding: 4px 12px; }
+.ph .tp-quiz .quiz-dist { gap: 3px; }
+.ph .tp-quiz .quiz-dist .quiz-letter { width: 28px; height: 28px; font-size: .85rem; }
+.ph .tp-quiz .quiz-correct { padding: 8px 12px; }
+.ph .tp-quiz .quiz-correct b { font-size: 1.35rem; }
+.ph .tp-quiz .quiz-dist li { grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 2.5ch; }
+
+/* the own card or timeline with its form */
+.ph .tp > .ra { flex: 1 0 auto; gap: 8px; }
+.ph .tp > .ra > * { flex: none; }
+.ph .tp .ra-state { padding: 7px 12px; }
+.ph .tp .ra-detail { padding: 8px 12px; gap: 4px; }
+.ph .tp .ra-actions .btn-xl { min-height: 54px; }
+.ph .tp .ra-state[data-state="locked"] ~ .ra-actions [data-testid="answer-lock"] { display: none; } /* said above */
+.ph .tp .ra-actions:has([data-testid="answer-pass"]) { flex-direction: row; }
+.ph .tp .ra-actions:has([data-testid="answer-pass"]) .btn-xl { flex: 1; min-width: 0; padding-inline: 10px; font-size: 1.02rem; line-height: 1.15; }
+.ph .tp .ra-actions:has([data-testid="answer-pass"]) .btn-xl .ico { display: none; } /* room for the words */
+.ph .tp .ra-actions [data-testid="answer-pass"] { flex: none; min-height: 48px; }
+.ph .tp .ra-state[data-state="locked"] ~ .ra-actions { justify-content: center; } /* "Pas" stays small */
+.ph .tp-timeline.is-answering > .ra { flex: 1 1 0; min-height: 0; }
+.ph .tp-timeline > .ra > .ra-actions { margin-top: auto; } /* at the bottom, also under a short timeline */
+.ph .tp-timeline > .ra > .timeline { flex: 0 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+.ph .tp-bingo > .ra > .bingo-card, .ph .tp.is-revealed > .bingo-card { flex: 1 1 0; min-height: calc(var(--n) * 50px + 30px); max-height: 430px; grid-template-rows: repeat(var(--n), minmax(0, 1fr)); }
+.ph .tp .bingo-card .bc { min-height: 0; padding-block: 2px; }
+
+/* after the song: result, the song, the own card or timeline */
+.ph .tp:is(.tp-bingo, .tp-timeline) > .room-result { font-size: 1.2rem; padding: 6px 10px; }
+.ph .tp .room-result .result-icon { width: 34px; height: 34px; }
+.ph .tp .room-result .result-icon .ico { width: 22px; height: 22px; }
+.ph .tp .result-explain { font-size: .9rem; }
+.ph .tp .answer-card { padding: 8px 12px; }
+.ph .tp .answer-year { font-size: 2.6rem; }
+.ph .tp .answer-artist { font-size: 1.1rem; margin-top: 2px; }
+.ph .tp .answer-title { font-size: 1rem; margin-top: 0; }
+.ph .tp .room-bingo-call { font-size: 1.2rem; }
+.ph .tp.is-revealed > .timeline { flex: 0 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+.ph .tp .tl-card { min-height: 48px; padding-block: 4px; }
+
+.hp-doubtline {
+  width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 6px 12px; border-radius: 14px;
+  border: 2px solid var(--mustard); background: #2c1a3f; color: var(--text); font: inherit; font-size: .9rem; line-height: 1.25; text-align: left; cursor: pointer;
+}
+.hp-doubtline span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hp-doubtline-go { color: var(--mustard); }
+.hp-doubtline:focus-visible { outline: 3px solid var(--mustard); outline-offset: 2px; }
+
+@media (max-height: 700px) {
+  .ph .tp { padding-top: 2px; gap: 6px; }
+  .ph .tp > .ra { gap: 6px; }
+  .ph .tp-quiz .quiz-dist { display: none; }
+  .ph .tp-quiz .quiz-prompt { font-size: 1.15rem; }
+  .ph .tp .ra-detail small { display: none; }
+  .ph .tp .ra-detail input { min-height: 48px; }
+  .ph .tp .answer-year { font-size: 2.1rem; }
+  .ph .tp .bingo-card.size-4 .bc-sub { display: none; } /* four rows: the name of the square is enough */
+}
+
+/* ---------- the end of Quiz, Bingo and Tijdlijn: the buttons stay, the rest scrolls ---------- */
+.hp-end { display: contents; }
+body.tt-host-end .screen-room-host { height: calc(100vh - var(--safe-t) - 10px); height: calc(100dvh - var(--safe-t) - 10px); min-height: 0; overflow: hidden; }
+body.tt-host-end .screen-room-host > * { flex-shrink: 0; }
+body.tt-host-end .hp-end { display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+body.tt-host-end .hp-end > * { flex: none; }
+body.tt-host-end [data-region="players"] { display: none; } /* the stand says who is there */
+/* a smaller celebration, so the stand is in view above the buttons */
+body.tt-host-end .winner { gap: 6px; padding-top: 0; }
+body.tt-host-end .winner-trophy { display: none; }
+body.tt-host-end .winner-name { font-size: 1.6rem; margin: 8px 0 0; }
+@media (max-height: 700px) { body.tt-host-end .winner-avs, body.tt-host-end .winner > .muted { display: none; } }
+body.tt-host-end .podium-block { font-size: 1.3rem; }
+body.tt-host-end .podium-step.is-p1 .podium-block { height: 56px; }
+body.tt-host-end .podium-step.is-p2 .podium-block { height: 42px; }
+body.tt-host-end .podium-step.is-p3 .podium-block { height: 30px; }
+@media (min-width: 700px) { body.tt-host-end .screen-room-host { height: calc(100dvh - var(--safe-t) - 28px); } }
 
 /* ---------- the panels: sheets from below ---------- */
 /* the same sheet as in the lobby (host-lobby.css); no entrance animation, a server message redraws it */
