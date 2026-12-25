@@ -13,6 +13,7 @@
 // accounts.mjs. Every function returns { ok: true, room? , ... } or { ok: false, error, message? }.
 import * as G from '../app/js/multi/game.js';
 import { randomToken, hashToken, PREPARED_IDLE_MS } from './room.mjs';
+import { finishTally } from './tally.mjs';
 
 export const isPrepared = (hub) => !!hub?.state?.prepared;
 
@@ -73,6 +74,7 @@ export function resetPrepared(hub, code = 'closed', message = 'De spelleider hee
   const s = hub.state;
   const t = hub.now();
   kickAll(hub, code, message);
+  finishTally(s, t, (e) => hub.count(e)); // a game still running ends here
   const owner = s.members[s.ownerId];
   const room = G.createRoom({ code: hub.code, host: s.prepared.hostPlays ? { id: s.ownerId, name: s.ownerName } : null, settings: s.room.settings });
   const next = { ...s, lastActive: t, leaderId: s.ownerId, leaderAwaySince: t, members: { [s.ownerId]: owner }, room, mix: {}, away: {}, linkUse: {}, played: { n: 0, keys: {} } };

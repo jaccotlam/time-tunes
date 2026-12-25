@@ -5,7 +5,7 @@
 // cross-origin and are never cached here; the same goes for Spotify
 // (api.spotify.com, accounts.spotify.com).
 // Bump VERSION when the list below changes; old caches are removed on activate.
-const VERSION = 'v3-19';
+const VERSION = 'v3-20';
 const CACHE = `timetunesr-shell-${VERSION}`;
 const SHELL = [
   './',
@@ -116,6 +116,9 @@ const SHELL = [
   'js/screens/music-bits.js',
   'js/screens/music-sheet.js',
   'css/music.css',
+  'js/usage.js',
+  'js/screens/beheer.js',
+  'css/beheer.css',
 ];
 const NETWORK_TIMEOUT_MS = 4000;
 
@@ -144,8 +147,8 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate' && url.searchParams.has('state') && (url.searchParams.has('code') || url.searchParams.has('error'))) return;
   if (req.headers.has('range')) return;
   // the room server ("Samen spelen") on the same Worker: always live, never cached (accounts
-  // too: GET /account carries a session token and the account's data)
-  if (/^\/(health|rooms|account)(\/|$)/.test(url.pathname)) return;
+  // too: GET /account carries a session token and the account's data, GET /usage the usage log)
+  if (/^\/(health|rooms|account|usage)(\/|$)/.test(url.pathname)) return;
   event.respondWith(networkFirst(req));
 });
 

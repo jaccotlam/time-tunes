@@ -9,13 +9,18 @@
 // in the Worker (10 ms CPU per request on the Free plan). The account object reaches its
 // prepared rooms through the Room objects (prepCreate / prepOp, see prepared.mjs).
 //
+// Usage log (usage.mjs): one Durable Object (class Usage, binding USAGE, object 'log'). Without
+// the binding everything works and nothing is logged. Events are sent along with waitUntil.
+//
 // Configuration (wrangler.jsonc "vars" or dashboard: Settings > Variables):
 //   ALLOWED_ORIGINS  comma-separated origins that may connect (default: see policy.mjs)
+//   USAGE_KEY_HASH   SHA-256 (hex) of the key that may read the usage log; empty = nobody
 import { DurableObject } from 'cloudflare:workers';
 import { RoomHub, randomToken } from './room.mjs';
 import { AccountBox, chunkedStore } from './accounts.mjs';
 import { accountRoute, handleAccount, accountLimiters, accountBodyMax } from './account-http.mjs';
 import { prepareRoom, preparedOp } from './prepared.mjs';
+import { UsageBook, handleUsage, usageLimiters, MAX_BODY as USAGE_MAX_BODY } from './usage.mjs';
 import {
   DEFAULT_ORIGINS, parseOrigins, originAllowed, corsHeaders, rateLimiter, route, health, createOptions,
   parseJson, versionMismatch, LIMITS, seatQuery,
@@ -26,6 +31,21 @@ import { makeCode } from '../app/js/multi/code.js';
 const createLimit = rateLimiter(LIMITS.createPerIp);
 const socketLimit = rateLimiter(LIMITS.socketsPerIp);
 const accountLimits = accountLimiters();
+const usageLimits = usageLimiters();
+
+const usageBook = (env) => {
+  if (!env.USAGE) return null;
+  const stub = () => env.USAGE.getByName('log');
+  return { add: (event) => stub().add(event), read: (opts) => stub().read(opts) };
+};
+
+/** A server event into the log, after the answer: a broken log is only logged. */
+function report(env, ctx, event) {
+  const book = usageBook(env);
+  if (!book) return;
+  const failed = (e) => console.warn('usage log failed', e?.message || e);
+  try { ctx.waitUntil(book.add(event).catch(failed)); } catch (e) { failed(e); }
+}
 
 const json = (status, body, origin) => new Response(JSON.stringify(body), {
   status,
@@ -58,11 +78,11 @@ async function readCapped(request, max) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const r = route(request.method === 'OPTIONS' ? 'GET' : request.method, url.pathname);
     const acct = accountRoute(request.method === 'OPTIONS' ? 'GET' : request.method, url.pathname);
-    const isServerPath = r.kind !== 'none' || !!acct || /^\/(health|rooms)(\/|$)/.test(url.pathname);
+    const isServerPath = r.kind !== 'none' || !!acct || /^\/(health|rooms|usage)(\/|$)/.test(url.pathname);
     if (!isServerPath) {
       // everything else is the app itself
       if (env.ASSETS) return env.ASSETS.fetch(request);
@@ -82,11 +102,20 @@ export default {
       if (text == null) return json(413, { code: 'size', message: 'Dit verzoek is te groot.' }, origin);
       const out = await handleAccount(
         { method: request.method, path: url.pathname, auth: request.headers.get('authorization') || '', ip, body: text },
-        { boxFor: (key) => ({ call: (op, args) => env.ACCOUNTS.getByName(key).call(key, op, args) }), limiters: accountLimits },
+        { boxFor: (key) => ({ call: (op, args) => env.ACCOUNTS.getByName(key).call(key, op, args) }), limiters: accountLimits, usage: (e) => report(env, ctx, e) },
       );
       return json(out.status, out.body, origin);
     }
     if (r.kind === 'health') return json(200, health({ accounts: !!env.ACCOUNTS }), origin);
+    if (r.kind === 'usage') {
+      const body = request.method === 'POST' ? await readCapped(request, USAGE_MAX_BODY) : '';
+      const out = await handleUsage(
+        { method: request.method, auth: request.headers.get('authorization') || '', ip, body, query: url.search },
+        { book: usageBook(env), keyHash: env.USAGE_KEY_HASH, limiters: usageLimits },
+      );
+      if (out.status === 204) return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      return json(out.status, out.body, origin);
+    }
     if (r.kind === 'badcode' || r.kind === 'none') return json(404, { exists: false, error: 'notfound' }, origin);
     if (r.kind === 'create') {
       const text = await readBody(request, 4096);
@@ -168,6 +197,7 @@ export class Room extends DurableObject {
         if (snap) this.ctx.storage.put('room', snap);
         else this.ctx.storage.delete('room');
       },
+      usage: (event) => report(this.env, this.ctx, event),
       lastSeen: (connId) => {
         const ws = this.sockets().get(connId);
         const ts = ws ? this.ctx.getWebSocketAutoResponseTimestamp(ws) : null;
@@ -327,4 +357,16 @@ export class Account extends DurableObject {
     if (this.box.key !== key) return { status: 400, body: { code: 'bad', message: 'Ongeldig verzoek.' } };
     return this.box.call(op, args);
   }
+}
+
+/** The usage log (usage.mjs): one object, addressed as 'log'. Only the Worker and the rooms reach it. */
+export class Usage extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.book = new UsageBook(ctx.storage);
+  }
+
+  add(event) { return this.book.add(event); }
+
+  read(opts) { return this.book.read(opts); }
 }

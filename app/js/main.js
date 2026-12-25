@@ -21,6 +21,7 @@ import * as accountScreen from './screens/account.js';
 import * as myRoomsScreen from './screens/my-rooms.js';
 import { initAccount } from './screens/account-bits.js';
 import * as enrich from './enrich.js';
+import { startUsage } from './usage.js';
 
 /**
  * Screens where a round is played: the background work (enrich.js) waits meanwhile. The
@@ -29,6 +30,20 @@ import * as enrich from './enrich.js';
  */
 const PLAY_SCREENS = new Set(['game', 'bingo', 'card', 'scan', 'room-player', 'room-screen']);
 
+/** The maker's page: its code (and stylesheet) is only loaded when somebody goes there. */
+const beheerScreen = {
+  name: 'beheer',
+  render(root, ctx) {
+    let off = null;
+    let gone = false;
+    root.innerHTML = '';
+    import('./screens/beheer.js').then((m) => { if (!gone) off = m.render(root, ctx); }).catch(() => {
+      if (!gone) root.innerHTML = '<p class="boot">Deze pagina kon niet worden geladen. Controleer je internet en ververs.</p>';
+    });
+    return () => { gone = true; off?.(); };
+  },
+};
+
 const routes = [
   { re: /^#?\/?$/, screen: startScreen, needsDeck: false },
   { re: /^#\/scan\/?$/, screen: scanScreen, needsDeck: true },
@@ -36,6 +51,7 @@ const routes = [
   { re: /^#\/spel\/?$/, screen: gameScreen, needsDeck: true },
   { re: /^#\/print(?:\/([A-Za-z0-9_-]+))?\/?$/, screen: printScreen, needsDeck: true },
   { re: /^#\/regels\/?$/, screen: rulesScreen, needsDeck: false },
+  { re: /^#\/beheer\/?$/, screen: beheerScreen, needsDeck: false },
   { re: /^#\/bingo\/?$/, screen: bingoScreen, needsDeck: true },
   { re: /^#\/instellingen(?:\/(spotify))?\/?$/, screen: settingsScreen, needsDeck: false },
   { re: /^#\/spotify-delen\/.*$/, screen: spotifyShareScreen, needsDeck: false },
@@ -134,6 +150,9 @@ initAccount();
 
 window.addEventListener('hashchange', route);
 route();
+
+// "Anoniem gebruik meetellen": after the first screen, never waited for.
+startUsage();
 
 // Years and fragments for the stored playlists, in the background for as long as the app is
 // open (paused during a round, and while a song plays).

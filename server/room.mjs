@@ -10,6 +10,7 @@
 //   now()                         clock (tests use a fake one)
 //   lastSeen(connId)              (optional) extra "last heard" time (CF: auto-answered pings)
 //   wake(at | null)               (optional) call tick() at that time (Node: a timer; CF uses nextTick() for its alarm)
+//   usage(event)                  (optional) one row for the usage log (usage.mjs); never waited for
 // A display ("groot scherm") is a connection that only watches: it says hello with
 // `screen: true` and no id, is never a member or player, gets the spectator view (the same
 // public view a player gets, without anything of its own) and can send nothing but hello /
@@ -34,6 +35,7 @@ import {
 import { sha256Hex } from './sha256.mjs';
 import { cleanHistory, nextGame, markPlayed, emptyHistory, gameSeed } from '../app/js/multi/order.js';
 import { resetPrepared } from './prepared.mjs';
+import { stepTally, finishTally, cancelTally, adoptTally, tallyDue } from './tally.mjs';
 import { isAvatar, avatarOf, isReaction, REACT_GAP_MS, REACT_ROOM_MAX, REACT_ROOM_WINDOW_MS } from '../app/js/multi/party.js';
 import { cleanLinks, linkCounts } from '../app/js/spotify-links.js';
 
@@ -174,6 +176,11 @@ export class RoomHub {
   // ---------- lifecycle ----------
   exists() { return !!this.state; }
 
+  /** A row for the usage log: the game never waits for it and never fails on it. */
+  count(event) {
+    try { this.deps.usage?.(event)?.catch?.(() => {}); } catch { /* the log is not the game */ }
+  }
+
   /** A fresh room for its owner. Returns { code, token } (the owner's secret). */
   create({ ownerId, name = '', hostPlays = false, settings = {} }) {
     if (this.state) throw Object.assign(new Error('taken'), { code: 'taken' });
@@ -198,6 +205,7 @@ export class RoomHub {
     };
     this.undo = null;
     this.persist();
+    this.count({ type: 'kamer' });
     return { code: this.code, token };
   }
 
@@ -230,6 +238,7 @@ export class RoomHub {
       away: {},
       played: cleanHistory(snap.played),
     };
+    adoptTally(this.state);
     this.undo = null;
     this.persist();
     return { code: this.code, restored: true };
@@ -356,6 +365,7 @@ export class RoomHub {
     const u = this.undo;
     if (!u || id !== u.id) throw new G.GameError('undo', 'Teruggaan kan niet meer.');
     s.room = applyUndo(u, s.room, this.now());
+    if (u.what === 'start' || u.what === 'again') cancelTally(s);
     if (u.played === undefined) delete s.played;
     else s.played = u.played;
     this.undo = null;
@@ -937,6 +947,7 @@ export class RoomHub {
       this.deps.drop?.(connId, 4000, code);
     }
     this.conns.clear();
+    finishTally(this.state, code === 'expired' ? this.state?.lastActive : this.now(), (e) => this.count(e));
     this.state = null;
     this.undo = null;
     this.persist();
@@ -950,6 +961,7 @@ export class RoomHub {
     this.discoCheck();
     if (this.holding) { this.held = true; return; } // a message is being handled: see guarded()
     this.notePlayed();
+    stepTally(this.state, this.now(), (e) => this.count(e));
     this.persist();
     this.deps.wake?.(this.nextEvent());
     this.refresh();
@@ -1174,6 +1186,7 @@ export class RoomHub {
     }
     const s = this.state;
     if (!s) return { expired: false, empty: true };
+    if (stepTally(s, t, (e) => this.count(e))) this.persist();
     // Quiz: the safety net for the clock start, and the end of the thinking time
     const g = s.room.game;
     if (g?.kind === 'quiz' && s.room.phase === 'answering') {
@@ -1200,6 +1213,6 @@ export class RoomHub {
     const quiz = this.nextEvent();
     if (quiz != null) return Math.min(quiz, this.conns.size ? this.now() + 15000 : quiz);
     if (this.conns.size) return this.now() + 15000;
-    return s.lastActive + idleLimit(s) + 1000;
+    return Math.min(s.lastActive + idleLimit(s) + 1000, tallyDue(s) ?? Infinity);
   }
 }

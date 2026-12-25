@@ -7,6 +7,8 @@
 //                                   'account-links' = the account keeps the Spotify links (spotifyLinks),
 //                                   'links' = rooms carry several Spotify links (server-protocol.js),
 //                                   'mix-lists', 'party', 'autoplay', 'undo': see server-protocol.js
+//   POST /usage                  -> 204                  body { type: 'open', device, kind, installed, version, host }
+//   GET  /usage                  -> the usage log        only with 'Authorization: Bearer <key>' (usage.mjs)
 //   POST /rooms                  -> { code, token }      body { v, id, name?, hostPlays?, settings? }
 //   POST /rooms/CODE/restore     -> { code, restored }   body { v, id, token, snap }
 //   GET  /rooms/CODE             -> { exists, phase, players, leaderOnline } (404 when unknown)
@@ -111,10 +113,11 @@ export const LIMITS = {
   accountGrowthPerIp: { limit: 32 * 1024 * 1024, windowMs: 24 * 60 * 60 * 1000 },
 };
 
-/** Which endpoint is this? -> { kind: 'health'|'create'|'restore'|'seat'|'info'|'ws'|'none', code? } */
+/** Which endpoint is this? -> { kind: 'health'|'usage'|'create'|'restore'|'seat'|'info'|'ws'|'none', code? } */
 export function route(method, pathname) {
   const p = pathname.replace(/\/+$/, '') || '/';
   if (p === '/health' && (method === 'GET' || method === 'HEAD')) return { kind: 'health' };
+  if (p === '/usage' && (method === 'GET' || method === 'POST')) return { kind: 'usage' };
   if (p === '/rooms' && method === 'POST') return { kind: 'create' };
   let m = p.match(/^\/rooms\/([A-Za-z]{4})(\/ws|\/restore|\/seat)?$/);
   if (m) {

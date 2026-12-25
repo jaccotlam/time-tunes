@@ -187,6 +187,26 @@ Wil je de server liever ergens anders: `server/node.mjs` is dezelfde server voor
 - Het token staat in de localStorage van het adres van de app: elk script dat daar draait (en dus een lek in de app zelf) kan het lezen. Dat is een gewone afweging bij een site zonder cookies; de sessie is te beëindigen met *Log overal uit*.
 - De **naam van een klaargezette kamer is openbaar** (iedereen met de code ziet hem), en elke kamer is bereikbaar voor wie de code kent.
 
+### Gebruikslog (alleen voor de beheerder)
+
+De server houdt bij hoe vaak de app gebruikt wordt (`server/usage.mjs`). Alleen wie de sleutel heeft, kan het lezen, op `#/beheer` (bijvoorbeeld `https://jaccotlam.github.io/time-tunes/#/beheer`). Er staat nergens in de app een link naartoe. De pagina toont vandaag, 7 en 30 dagen (toestellen, geopend, kamers, potjes, spelers), een staafje per dag, de verdeling per spel en het log zelf, met een CSV-download. Wat er bewaard wordt en hoe lang staat onder **Externe diensten en privacy**.
+
+**Eenmalig instellen.** Maak zelf een lange, willekeurige sleutel en reken de SHA-256 ervan uit. De server krijgt alleen die hash; de sleutel bewaar je in je wachtwoordbeheerder.
+
+```bash
+KEY=$(openssl rand -hex 32); echo "sleutel: $KEY"
+printf %s "$KEY" | sha256sum        # 64 tekens: dit is USAGE_KEY_HASH
+```
+
+Gebruik `printf`, niet `echo`: een regeleinde telt mee in de hash. Kies daarna **één** van deze twee:
+
+- **In `wrangler.jsonc`:** vul de hash in bij `"USAGE_KEY_HASH"` en push. De repo is openbaar, dus ook de hash is te zien. Bij een lange willekeurige sleutel kan dat geen kwaad; bij een zelfbedacht wachtwoord wel (dat is te raden).
+- **Als Cloudflare-secret:** haal eerst de regel `"USAGE_KEY_HASH"` uit `wrangler.jsonc` en push (een variabele en een secret mogen niet dezelfde naam hebben, en een variabele uit `wrangler.jsonc` overschrijft bij elke deploy die uit het dashboard). Zet dan het secret met `npx wrangler secret put USAGE_KEY_HASH`, of in het dashboard bij de Worker onder **Settings → Variables and Secrets** (type *Secret*).
+
+**Sleutel vervangen** (kwijt of uitgelekt): maak een nieuwe sleutel en hash, en zet de nieuwe hash op dezelfde plek. De oude sleutel werkt daarna niet meer; het log blijft. Is de hash leeg of geen 64 hexadecimale tekens, dan komt niemand erin.
+
+**Techniek.** Cloudflare: één Durable Object (klasse `Usage`, binding `USAGE`, migratie `v3`). Zonder die binding werkt alles gewoon, zonder log. Node: `USAGE_KEY_HASH` als omgevingsvariabele; het log staat in het geheugen, met `USAGE_FILE` in een JSON-bestand. `POST /usage` (alleen "app geopend", elk veld gecontroleerd, hoogstens 256 bytes, 60 per 10 minuten per IP-adres) antwoordt altijd 204. `GET /usage` vraagt `Authorization: Bearer <sleutel>`; na 10 foute pogingen in 15 minuten volgt een wachttijd. Per dag passen er hoogstens 2000 regels "geopend" en 3000 andere regels in, zodat niemand de opslag kan volstorten. Een regel kost één schrijfactie (de eerste van een dag twee); er is geen wekker: oude dagen worden bij het eerste gebruik van een dag opgeruimd. Een potje wordt pas gemeld als *Terug* het niet meer ongedaan kan maken (`server/tally.mjs`), dus een paar seconden later.
+
 ## Lokaal draaien
 
 ```bash
@@ -206,6 +226,7 @@ Op een telefoon in hetzelfde netwerk werkt alles behalve de camera-scanner, want
 | `app/data/deck.json` | Het kaartendeck (`id`, `title`, `artist`, `year`, `itunesId`, `previewUrl`, `trackViewUrl`) |
 | `app/js/spotify.js`, `spotify-match.js`, `pkce.js` | Spotify-koppeling: login (PKCE), afspelen op een Spotify-apparaat, kaart → nummer |
 | `app/js/spotify-setup.js`, `screens/settings.js`, `screens/spotify-share.js` | Spotify met een eigen Client ID: koppelhulp, foutherkenning, delen met de groep |
+| `app/js/usage.js`, `app/js/screens/beheer.js`, `app/css/beheer.css` | Gebruikslog: de melding "app geopend" en de beheerpagina `#/beheer` |
 | `app/js/spotify-top.js`, `apple-match.js` | Meest geluisterde nummers uit Spotify; Spotify-nummer → Apple Music-fragment en beste jaartal |
 | `app/js/logic.js` | Pure spellogica zonder DOM: QR-tekst parsen, plek controleren, beurten, winnaar, schudden |
 | `app/js/multi/` | *Samen spelen*: spelmachine, protocol, antwoordvergelijking, kamercodes, verbinding (server of PeerJS), groepsmix (`mix.js`, `mix-share.js`; scherm-onderdeel `screens/room-mix.js`), Discobingo (`disco.js`: pure regels; `screens/room-disco.js`: kaart, antwoordformulier, Regie; `screens/disco-phone.js`: de telefoon van een speler, één moment per keer) |
@@ -214,7 +235,7 @@ Op een telefoon in hetzelfde netwerk werkt alles behalve de camera-scanner, want
 | `app/js/screens/room-screen.js`, `app/css/screen.css` | Het grote scherm voor tv of laptop (`#/scherm/ABCD`): alleen kijken, geen login, geen muziek |
 | `app/js/screens/room-join.js`, `app/css/join.css` | De meedoe-pagina op de telefoon (`#/kamer`): codevakjes, discobal, lobby met spelertegels |
 | `app/js/discoball.js`, `app/css/disco.css` | De 3D-discobal van Discobingo (canvas, geen externe bestanden) en de opmaak van Discobingo (kleuren per categorie, kaart, fiches, Regie); de opmaak van de telefoonmomenten staat in `app/css/disco-phone.css` |
-| `server/`, `wrangler.jsonc`, `render.yaml` | De kamerserver voor *Samen spelen* (Cloudflare Worker + Durable Objects `Room` en `Account`, of Node); accounts in `accounts.mjs`, `account-http.mjs` en `prepared.mjs` |
+| `server/`, `wrangler.jsonc`, `render.yaml` | De kamerserver voor *Samen spelen* (Cloudflare Worker + Durable Objects `Room`, `Account` en `Usage`, of Node); accounts in `accounts.mjs`, `account-http.mjs` en `prepared.mjs` |
 | `app/js/bingo.js` | Pure bingologica zonder DOM: kaarten genereren (zaaibare RNG), claims controleren, lijn en winnaar bepalen |
 | `app/js/screens/` | De schermen: start, scannen, kaart afspelen, Tijdlijn (digitaal), Bingo, printen, spelregels |
 | `app/css/bingo.css` | Opmaak van het bingospel en de printbare bingokaarten |
@@ -227,11 +248,11 @@ Op een telefoon in hetzelfde netwerk werkt alles behalve de camera-scanner, want
 | `app/js/multi/mix-spotify.js` | De bron voor `mix-lists.js`: de eigen en gezamenlijke Spotify-playlists van de gast |
 | `app/js/spotify-links.js` | Meerdere Spotify-links (Client IDs): de lijst controleren, labels (*Link 2 · vrienden*), tellen per link en de herkenning van “staat niet op de lijst van deze app” (puur; gedeeld door app, kamerserver en accountserver) |
 | `app/vendor/` | jsQR (QR lezen, Apache-2.0) en qrcode-generator (QR maken, MIT), met licenties |
-| `app/sw.js` | Service worker (`VERSION` `v3-12`): app-shell offline, netwerk eerst zodat updates direct doorkomen; `/health`, `/rooms` en `/account` worden nooit opgeslagen |
+| `app/sw.js` | Service worker (`VERSION` `v3-12`): app-shell offline, netwerk eerst zodat updates direct doorkomen; `/health`, `/rooms`, `/account` en `/usage` worden nooit opgeslagen |
 | `tests/unit/` | `node --test` voor de spellogica |
 | `tests/e2e/` | Playwright-scripts (kaart scannen met nep-camera, Tijdlijn, Bingo, printen, PWA) |
 
-Routes (hash): `#/` start, `#/scan`, `#/c/042` (verborgen afspeelscherm voor kaart 042), `#/c/~<code>` (kaart van een eigen playlist), `#/spel` (Tijdlijn), `#/bingo`, `#/print` (of `#/print/<playlist-id>`), `#/regels`, `#/instellingen` (`#/instellingen/spotify`: direct naar de Spotify-koppelhulp), `#/spotify-delen/<Client ID>?van=<naam>` (gedeelde Spotify-instelling ontvangen), `#/playlists` (muziek kiezen), `#/playlists/<id>` (een playlist bewerken), `#/pl/<code>` (gedeelde playlist ontvangen), `#/spelleider`, `#/kamer/ABCD` en `#/scherm/ABCD` (samen spelen; `#/kamer` en `#/scherm` zonder code vragen er om), `#/account` (inloggen of het overzicht; `#/account/nieuw` een account maken, `#/account/vergeten` het wachtwoord opnieuw zetten met de herstelcode) en `#/account/kamers` (Mijn kamers; `#/account/kamers/nieuw` klaarzetten, `#/account/kamers/ABCD/deel` delen en printen, `#/account/kamers/ABCD/bewerk` bewerken).
+Routes (hash): `#/` start, `#/scan`, `#/c/042` (verborgen afspeelscherm voor kaart 042), `#/c/~<code>` (kaart van een eigen playlist), `#/spel` (Tijdlijn), `#/bingo`, `#/print` (of `#/print/<playlist-id>`), `#/regels`, `#/beheer` (het gebruikslog, alleen met de sleutel; niet gelinkt), `#/instellingen` (`#/instellingen/spotify`: direct naar de Spotify-koppelhulp), `#/spotify-delen/<Client ID>?van=<naam>` (gedeelde Spotify-instelling ontvangen), `#/playlists` (muziek kiezen), `#/playlists/<id>` (een playlist bewerken), `#/pl/<code>` (gedeelde playlist ontvangen), `#/spelleider`, `#/kamer/ABCD` en `#/scherm/ABCD` (samen spelen; `#/kamer` en `#/scherm` zonder code vragen er om), `#/account` (inloggen of het overzicht; `#/account/nieuw` een account maken, `#/account/vergeten` het wachtwoord opnieuw zetten met de herstelcode) en `#/account/kamers` (Mijn kamers; `#/account/kamers/nieuw` klaarzetten, `#/account/kamers/ABCD/deel` delen en printen, `#/account/kamers/ABCD/bewerk` bewerken).
 
 ## Muziek kiezen en eigen playlists
 
@@ -366,9 +387,25 @@ De app is statisch; alleen *Samen spelen* en het account gebruiken de kamerserve
 - **Apple Music / iTunes** (`itunes.apple.com`): fragmenten van 30 seconden zoeken en ophalen, en het jaartal van een nummer. Er gaan zoektermen (artiest en titel) en iTunes-id's heen.
 - **MusicBrainz** (`musicbrainz.org`): het eerste uitgavejaar van een opname. Er gaat een ISRC heen, of titel en artiest.
 - **Spotify**: zoals eerder (inloggen, afspelen, je eigen playlists en top; nummers zoeken op ISRC of titel en artiest).
-- **De kamerserver**: zoals beschreven onder **Server voor samen spelen**.
+- **De kamerserver**: zoals beschreven onder **Server voor samen spelen**. Hij houdt ook het **gebruikslog** bij (hieronder).
 
 Wat je account is (naam, wachtwoord, herstelcode, sessie, Client ID, bewaarde playlists) gaat naar Apple Music en MusicBrainz niet, en een Spotify-token alleen naar Spotify. Alleen de zoektermen en nummer-id's hierboven gaan eruit. De app vraagt sinds v3-11 niets meer aan Deezer.
+
+### Wat de maker bijhoudt (gebruikslog)
+
+| Regel | Wie meldt het | Wat erin staat, naast de tijd en de soort |
+| --- | --- | --- |
+| App geopend (`open`) | de app, hoogstens eens per 30 minuten per toestel | een willekeurig toestelnummer (door het toestel zelf gemaakt, los van account en kamer), soort toestel (iPhone, iPad, Android, computer, anders), geïnstalleerd of in de browser, app-versie, github.io of workers.dev |
+| Kamer gemaakt (`kamer`) | de server | niets |
+| Potje gestart (`start`) | de server | soort spel, aantal spelers |
+| Potje afgelopen of gestopt (`einde`) | de server | soort spel, aantal spelers, gespeelde rondes, duur in minuten |
+| Account gemaakt (`account`) | de server | niets |
+
+**Niet bewaard:** namen, gebruikersnamen, kamercodes, IP-adressen, user-agent, nummers, zoektermen en locatie. Het IP-adres wordt alleen even in het geheugen gebruikt voor de limieten. (Cloudflare houdt zelf, buiten de app om, kort gewone serverlogboeken bij zolang `observability` in `wrangler.jsonc` aan staat.)
+
+**Hoe lang:** losse regels 180 dagen. Daarna blijven alleen de totalen per dag over (aantallen, zonder toestelnummers); die blijven bewaard.
+
+**Uitzetten:** Instellingen → *Anoniem gebruik meetellen*. Het toestelnummer wordt dan gewist en de app meldt niets meer. Vraagt de browser om niet gevolgd te worden (Global Privacy Control of Do Not Track), dan meldt de app ook niets. De tellingen van de server (kamers, potjes, accounts) lopen door: die zijn aan geen persoon of toestel gekoppeld.
 
 ## Bekende beperkingen
 

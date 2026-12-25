@@ -14,6 +14,7 @@ import {
   STEPS, isStep, stepNumber, nextStep, prevStep, DASHBOARD_URL, APP_NAME, APP_DESCRIPTION,
   cleanClientId, clientIdMessage, redirectList, shareLink, explain, errorDetails,
 } from '../spotify-setup.js';
+import { usageEnabled, setUsageEnabled, doNotTrack } from '../usage.js';
 import { accountNoteHtml, settingsAccountHtml, onLogInOut } from './account-bits.js';
 import { linkLabel, cleanLinkName, LINKS_MAX, LINK_NAME_MAX, LINK_USERS_MAX } from '../spotify-links.js';
 
@@ -523,6 +524,13 @@ export function render(root, { params = [] } = {}) {
       </section>
       ${settingsAccountHtml()}
 
+      <section class="set-card" aria-labelledby="set-usage" data-testid="settings-usage">
+        <h2 id="set-usage"><span>Privacy</span></h2>
+        <label class="choice"><input type="checkbox" name="usage" data-testid="usage-toggle" ${usageEnabled() ? 'checked' : ''} ${doNotTrack() ? 'disabled' : ''}>
+          <span><b>Anoniem gebruik meetellen</b><small>Bij het openen van de app: een willekeurig toestelnummer, soort toestel, geïnstalleerd of browser, app-versie en webadres (geen namen, kamercodes of muziek).</small></span></label>
+        <p class="small muted" data-testid="usage-note">${doNotTrack() ? 'Je browser vraagt om niet gevolgd te worden: dit toestel meldt niets.' : 'Hoeveel kamers en potjes er zijn telt de server altijd, zonder te weten van wie.'}</p>
+      </section>
+
       <a class="btn btn-ghost" href="#/" data-testid="settings-home">${icons.home}<span>Naar start</span></a>
       ${shareOpen ? shareSheetHtml(st) : ''}
     </section>`;
@@ -816,6 +824,7 @@ export function render(root, { params = [] } = {}) {
     const t = e.target;
     if (t.dataset?.linkName) { spotify.renameLink(t.dataset.linkName, t.value); return; }
     if (t.matches?.('[data-own-link]')) { spotify.setLinks(spotify.getLinks(), { own: Number(t.value) }); toast('Je logt voortaan zelf in via deze link. Log daarna opnieuw in bij Spotify als dat gevraagd wordt.', { ms: 3500 }); return; }
+    if (t.name === 'usage') { setUsageEnabled(t.checked); return; }
     if (t.name === 'source') spotify.setSettings({ source: t.value === 'spotify' ? 'spotify' : 'preview' });
     else if (t.name === 'limit') spotify.setSettings({ limit: Number(t.value) });
   }

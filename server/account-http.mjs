@@ -121,7 +121,7 @@ function parseBody(text, maxDepth) {
  * size-checked against maxBody(op) by the adapter or here). ctx: { boxFor(key), limiters, log }.
  * Resolves { status, body }.
  */
-export async function handleAccount(req, { boxFor, limiters, log = () => {} }) {
+export async function handleAccount(req, { boxFor, limiters, log = () => {}, usage = () => {} }) {
   const r = accountRoute(req.method, req.path);
   if (!r?.op) return fail(404, 'notfound', 'Onbekend verzoek.');
   const { L } = limiters;
@@ -168,5 +168,6 @@ export async function handleAccount(req, { boxFor, limiters, log = () => {} }) {
   const out = await boxFor(key).call(r.op, args);
   if (out.status === 401 && ['login', 'recover', 'password', 'session'].includes(out.body?.code)) limiters.fails.fail(ip);
   log('account', r.op, out.status); // never the name, a password or a token
+  if (r.op === 'signup' && out.status === 201) usage({ type: 'account' }); // the usage log: that there is one, not who
   return out;
 }
